@@ -408,5 +408,10 @@
     "icon": "assets/icons/deepcogito.png",
     "mono": false,
     "source": "https://artificialanalysis.ai/img/logos/deepcogito.png"
+  },
+  "moss-ai": {
+    "icon": "assets/icons/moss-ai.svg",
+    "mono": true,
+    "source": "https://artificialanalysis.ai/img/logos/mosi.svg"
   }
 }
