@@ -413,5 +413,10 @@
     "icon": "assets/icons/moss-ai.svg",
     "mono": true,
     "source": "https://artificialanalysis.ai/img/logos/mosi.svg"
+  },
+  "shanghai-innovation-institute": {
+    "icon": "assets/icons/shanghai-innovation-institute.png",
+    "mono": false,
+    "source": "https://artificialanalysis.ai/img/logos/sii.png"
   }
 }
