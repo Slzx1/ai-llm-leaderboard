@@ -418,5 +418,10 @@
     "icon": "assets/icons/shanghai-innovation-institute.png",
     "mono": false,
     "source": "https://artificialanalysis.ai/img/logos/sii.png"
+  },
+  "subquadratic": {
+    "icon": "assets/icons/subquadratic.svg",
+    "mono": false,
+    "source": "https://artificialanalysis.ai/img/logos/subquadratic.svg"
   }
 }
