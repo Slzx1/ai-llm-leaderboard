@@ -423,5 +423,10 @@
     "icon": "assets/icons/subquadratic.svg",
     "mono": false,
     "source": "https://artificialanalysis.ai/img/logos/subquadratic.svg"
+  },
+  "depthfirst": {
+    "icon": "assets/icons/depthfirst.svg",
+    "mono": true,
+    "source": "https://artificialanalysis.ai/img/logos/depthfirst.svg"
   }
 }
