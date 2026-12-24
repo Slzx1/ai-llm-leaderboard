@@ -102,6 +102,9 @@ VENDOR_METADATA = {
     "primeintellect": {"name": "Prime Intellect", "nameZh": "Prime Intellect", "country": "US"},
     "swissai": {"name": "Swiss AI Initiative", "nameZh": "瑞士 AI 倡议", "country": "CH"},
     "nanbeige": {"name": "Nanbeige", "nameZh": "南北阁 Nanbeige", "country": "CN"},
+    "shanghai-innovation-institute": {"name": "Shanghai Innovation Institute", "nameZh": "上海创智学院", "country": "CN"},
+    "moss-ai": {"name": "MOSS AI", "nameZh": "MOSS AI", "country": "CN"},
+    "subquadratic": {"name": "Subquadratic", "nameZh": "Subquadratic", "country": "US"},
 }
 
 ORG_ALIASES = {
@@ -258,7 +261,7 @@ def ensure_official_logo(vendor_id: str, aa_logo_path: str, icon_manifest: dict)
 
 
 def fetch_artificial_analysis_models():
-    """Fetch public Artificial Analysis models dataset from Next.js SSR RSC payload."""
+    """Fetch public Artificial Analysis models dataset & active Intelligence Index version from Next.js SSR RSC payload."""
     url = "https://artificialanalysis.ai/leaderboards/models"
     html = fetch_bytes(url, timeout=35).decode("utf-8", errors="replace")
     chunks = re.findall(r'self\.__next_f\.push\(\[1,"(.*?)"\]\)', html, flags=re.S)
@@ -267,17 +270,62 @@ def fetch_artificial_analysis_models():
     if not m:
         raise RuntimeError("Could not locate initialModels payload on artificialanalysis.ai")
     arr, _ = json.JSONDecoder().raw_decode(joined, m.start(1))
-    print(f"[ArtificialAnalysis] Fetched {len(arr)} models from {url}")
-    return arr
+
+    # Dynamically extract latest Intelligence Index version string (e.g., v5.1.1)
+    ver_matches = re.findall(r"Intelligence Index (v\d+(?:\.\d+)*)", joined)
+    index_version = "v5.1"
+    if ver_matches:
+        def ver_tuple(v):
+            return tuple(int(p) for p in v.lstrip("v").split("."))
+        index_version = max(set(ver_matches), key=ver_tuple)
+
+    print(f"[ArtificialAnalysis] Fetched {len(arr)} models from {url} (Index {index_version})")
+    return arr, index_version
 
 
-def build_aa_tracks(aa_raw: list, icon_manifest: dict, today_str: str):
-    """Transform Artificial Analysis models into 5 rich multi-dimensional tracks."""
+def resolve_latest_version_key(active_raw: list, pattern: str, fallback_key: str, fallback_ver: str):
+    """Auto-detect the active highest-coverage versioned benchmark key among top-20 Intelligence Index models."""
+    ranked = sorted(
+        (x for x in active_raw if x.get("intelligenceIndex") is not None),
+        key=lambda x: -float(x["intelligenceIndex"]),
+    )
+    top_slice = ranked[:20] if ranked else active_raw[:20]
+    counts = defaultdict(int)
+    versions = {}
+    rx = re.compile(pattern)
+
+    for x in top_slice:
+        for k, v in (x.get("scores") or {}).items():
+            if v is None:
+                continue
+            m = rx.match(k)
+            if m:
+                counts[k] += 1
+                nums = tuple(int(g) for g in m.groups())
+                versions[k] = nums
+
+    if not counts:
+        return fallback_key, fallback_ver
+
+    best_key = max(counts.keys(), key=lambda k: (counts[k], versions[k]))
+    nums = versions[best_key]
+    ver_label = ".".join(str(n) for n in nums) if len(nums) >= 2 else f"v{nums[0]}"
+    return best_key, ver_label
+
+
+def build_aa_tracks(aa_raw: list, icon_manifest: dict, today_str: str, index_version: str = "v5.1.1"):
+    """Transform Artificial Analysis models into 6 rich multi-dimensional tracks aligned with latest AA Index."""
+    active_raw = [x for x in aa_raw if not x.get("deprecated")]
+
+    # Automatically resolve latest versioned benchmark keys so upstream upgrades (e.g. 4.0 -> 4.1) never go blank
+    tb_key, tb_ver = resolve_latest_version_key(active_raw, r"^terminalbench-(\d+)-(\d+)$", "terminalbench-4-1", "4.1")
+    fc_key, fc_ver = resolve_latest_version_key(active_raw, r"^frontiercode-(\d+)-(\d+)$", "frontiercode-2-0", "2.0")
+    critpt_key, critpt_ver = resolve_latest_version_key(active_raw, r"^critpt-v(\d+)-hard$", "critpt-v2-hard", "v2")
+    print(f"[AA:Schema] Resolved active benchmarks: {fc_key} ({fc_ver}), {tb_key} ({tb_ver}), {critpt_key} ({critpt_ver})")
+
     normalized = []
 
-    for x in aa_raw:
-        if x.get("deprecated"):
-            continue
+    for x in active_raw:
         raw_creator = x.get("modelCreatorName") or ""
         vendor = normalize_org(raw_creator)
         # Prefer existing crisp @lobehub icons for known vendors; auto-download AA official logo for new ones
@@ -304,22 +352,25 @@ def build_aa_tracks(aa_raw: list, icon_manifest: dict, today_str: str):
         p_out = safe_round(x.get("price1mOutputTokens"), 2)
         p_blended = safe_round((3.0 * p_in + p_out) / 4.0, 2) if p_in is not None and p_out is not None else None
 
+        hb_val = pct("healthbench")
+        if hb_val is None:
+            hb_val = pct("healthbench-professional")
+
         scores = {
             "intelligenceIndex": safe_round(x.get("intelligenceIndex"), 1),
             "omniscience": safe_round(x.get("omniscience"), 1),
-            "frontiercode-2-0": pct("frontiercode-2-0"),
-            "terminalbench-4-0": pct("terminalbench-4-0"),
+            fc_key: pct(fc_key),
+            tb_key: pct(tb_key),
             "terminal-bench-science": pct("terminal-bench-science"),
             "hle-diamond": pct("hle-diamond"),
-            "critpt-v2-hard": pct("critpt-v2-hard"),
+            critpt_key: pct(critpt_key),
+            "frontierphysics": pct("frontierphysics"),
             "aa-briefcase": safe_round(raw_scores.get("aa-briefcase"), 0),
             "automationbench-aa": pct("automationbench-aa"),
             "gdp-pdf": pct("gdp-pdf"),
-            "mlcr-aa": pct("mlcr-aa"),
             "omniscience-accuracy": pct("omniscience-accuracy"),
             "omniscience-non-hallucination": pct("omniscience-non-hallucination"),
-            "aa-lcr": pct("artificial-analysis-long-context-reasoning"),
-            "healthbench": pct("healthbench"),
+            "healthbench": hb_val,
             "outputSpeed": safe_round(x.get("outputSpeed"), 0),
             "timeToFirstToken": safe_round(x.get("timeToFirstToken"), 2),
             "price1mInputTokens": p_in,
@@ -400,15 +451,15 @@ def build_aa_tracks(aa_raw: list, icon_manifest: dict, today_str: str):
 
     tracks["aa_intelligence"] = make_track(
         "aa_intelligence",
-        "综合智力总榜 (AA Intelligence Index)",
+        f"综合智力总榜 (AA Intelligence Index {index_version})",
         "综合智力总榜",
-        "Artificial Analysis Intelligence Index 独立多维基准，实时同步前沿旗舰模型，同表呈现编程、终端 Agent、前沿学术难题、科研推理、办公实战、速度与价格。",
+        f"Artificial Analysis Intelligence Index {index_version} 独立多维基准，实时同步前沿旗舰模型，同表呈现编程、终端 Agent、前沿学术难题、科研推理、办公实战、速度与价格。",
         [
-            {"key": "intelligenceIndex", "label": "智力指数", "primary": True, "format": "index", "tooltip": "Artificial Analysis Intelligence Index 综合智力指数（0-100），聚合多项高难度独立基准"},
-            {"key": "frontiercode-2-0", "label": "前沿编程", "format": "pct", "tooltip": "FrontierCode 2.0：复杂算法与真实软件工程编码能力评测"},
-            {"key": "terminalbench-4-0", "label": "终端 Agent", "format": "pct", "tooltip": "Terminal-Bench 4.0：真实 Linux 终端环境下的自主排错与工程任务完成率"},
+            {"key": "intelligenceIndex", "label": "智力指数", "primary": True, "format": "index", "tooltip": f"Artificial Analysis Intelligence Index {index_version} 综合智力指数（0-100），聚合多项高难度独立基准"},
+            {"key": fc_key, "label": "前沿编程", "format": "pct", "tooltip": f"FrontierCode {fc_ver}：复杂算法与真实软件工程编码能力评测"},
+            {"key": tb_key, "label": "终端 Agent", "format": "pct", "tooltip": f"Terminal-Bench {tb_ver}：真实 Linux 终端环境下的自主排错与工程任务完成率"},
             {"key": "hle-diamond", "label": "前沿学术难题", "format": "pct", "tooltip": "HLE Diamond (Humanity's Last Exam)：博士级跨学科前沿学术难题，测试顶尖深度推理与知识上限"},
-            {"key": "critpt-v2-hard", "label": "科研推理", "format": "pct", "tooltip": "CritPt v2 Hard：高难度物理与前沿科学研究推理基准"},
+            {"key": critpt_key, "label": "科研推理", "format": "pct", "tooltip": f"CritPt {critpt_ver} Hard：高难度物理与前沿科学研究推理基准"},
             {"key": "aa-briefcase", "label": "办公实战", "format": "elo", "tooltip": "AA-Briefcase Elo：真实商业分析、文档交付与高经济价值职场任务评分"},
             {"key": "automationbench-aa", "label": "自主自动化", "format": "pct", "tooltip": "AutomationBench-AA：多步骤自主工具调用与复杂工作流自动化完成率"},
             {"key": "outputSpeed", "label": "速度 tok/s", "format": "speed", "tooltip": "实测 API 输出吞吐速度（每秒生成 Token 数，越高越快）"},
@@ -428,7 +479,7 @@ def build_aa_tracks(aa_raw: list, icon_manifest: dict, today_str: str):
             break
     if seen_top:
         tracks["aa_intelligence"]["description"] = (
-            f"Artificial Analysis Intelligence Index 独立多维基准，当前领跑包括 {'、'.join(seen_top)} 等模型，"
+            f"Artificial Analysis Intelligence Index {index_version} 独立多维基准，当前领跑包括 {'、'.join(seen_top)} 等模型，"
             "同表呈现编程、终端 Agent、前沿学术难题、科研推理、办公实战、速度与价格。"
         )
 
@@ -438,7 +489,7 @@ def build_aa_tracks(aa_raw: list, icon_manifest: dict, today_str: str):
         "帕累托性价比",
         "识别同一成本下智力最高、或同一智力下成本最低（及最快速度）的帕累托最优模型前沿。支持在「综合价 $/1M」「单任务实际成本 $/Task」「输出速度 tok/s」间一键切换，并随开源/厂商/推理深度筛选实时重算。",
         [
-            {"key": "intelligenceIndex", "label": "智力指数", "primary": True, "format": "index", "tooltip": "Artificial Analysis Intelligence Index v5 综合智力指数（纵轴 Y，越高越强）"},
+            {"key": "intelligenceIndex", "label": "智力指数", "primary": True, "format": "index", "tooltip": f"Artificial Analysis Intelligence Index {index_version} 综合智力指数（纵轴 Y，越高越强）"},
             {"key": "priceBlended", "label": "综合价 $/1M", "format": "usd", "lowerIsBetter": True, "tooltip": "每百万 Token 综合参考价（输入:输出 3:1 加权，越低越省钱）"},
             {"key": "costPerTask", "label": "单任务成本", "format": "usdTask", "lowerIsBetter": True, "tooltip": "含推理思考 Token 消耗的单项评测任务平均花费（美元，越低越省钱）"},
             {"key": "outputSpeed", "label": "速度 tok/s", "format": "speed", "tooltip": "实测 API 输出吞吐速度（每秒生成 Token 数，越高越快）"},
@@ -456,18 +507,18 @@ def build_aa_tracks(aa_raw: list, icon_manifest: dict, today_str: str):
         "aa_coding",
         "前沿编程与 Agent 工程榜",
         "编程与 Agent",
-        "聚焦 FrontierCode 2.0、Terminal-Bench 4.0、科学终端（TB-Science）、AutomationBench 与长程代码推理（MLCR-AA），全面衡量真实软件工程与自主 Agent 能力。",
+        f"聚焦 FrontierCode {fc_ver}、Terminal-Bench {tb_ver}、科学终端（TB-Science）、AutomationBench 与复杂文档工程（GDP-PDF），全面衡量真实软件工程与自主 Agent 能力。",
         [
-            {"key": "frontiercode-2-0", "label": "前沿编程 2.0", "primary": True, "format": "pct", "tooltip": "FrontierCode 2.0：高难度前沿编程与工程实现评测"},
-            {"key": "terminalbench-4-0", "label": "终端工程 4.0", "format": "pct", "tooltip": "Terminal-Bench 4.0：终端命令行环境下的自主开发与运维任务"},
+            {"key": fc_key, "label": f"前沿编程 {fc_ver}", "primary": True, "format": "pct", "tooltip": f"FrontierCode {fc_ver}：高难度前沿编程与工程实现评测"},
+            {"key": tb_key, "label": f"终端工程 {tb_ver}", "format": "pct", "tooltip": f"Terminal-Bench {tb_ver}：终端命令行环境下的自主开发与运维任务"},
             {"key": "terminal-bench-science", "label": "科学终端", "format": "pct", "tooltip": "Terminal-Bench Science：科学计算与实验代码终端实操评测"},
             {"key": "automationbench-aa", "label": "自主自动化", "format": "pct", "tooltip": "AutomationBench-AA：多步骤自主任务与工具编排完成率"},
-            {"key": "mlcr-aa", "label": "长程代码推理", "format": "pct", "tooltip": "MLCR-AA：多轮长上下文代码理解与修改能力"},
-            {"key": "intelligenceIndex", "label": "智力指数", "format": "index", "tooltip": "Artificial Analysis Intelligence Index v5 综合智力指数"},
+            {"key": "gdp-pdf", "label": "文档工程", "format": "pct", "tooltip": "GDP-PDF：复杂版面与专业文档信息抽取与推理准确率"},
+            {"key": "intelligenceIndex", "label": "智力指数", "format": "index", "tooltip": f"Artificial Analysis Intelligence Index {index_version} 综合智力指数"},
             {"key": "priceBlended", "label": "综合价 $/1M", "format": "usd", "lowerIsBetter": True, "tooltip": "每百万 Token 综合参考价（越低越便宜）"},
         ],
         filter_fn=lambda m: True,
-        sort_key="frontiercode-2-0",
+        sort_key=fc_key,
         unit="%",
     )
 
@@ -475,14 +526,15 @@ def build_aa_tracks(aa_raw: list, icon_manifest: dict, today_str: str):
         "aa_reasoning",
         "深度推理与科研办公榜",
         "推理与科研",
-        "聚焦前沿学术难题（HLE Diamond）、前沿物理科研推理（CritPt v2 Hard）、科学计算、真实经济工作（AA-Briefcase）与复杂 PDF 文档处理（GDP-PDF）。",
+        f"聚焦前沿学术难题（HLE Diamond）、前沿科研推理（CritPt {critpt_ver} Hard）、前沿物理（FrontierPhysics）、科学计算、办公实战（AA-Briefcase）与复杂文档解析（GDP-PDF）。",
         [
             {"key": "hle-diamond", "label": "前沿学术难题", "primary": True, "format": "pct", "tooltip": "HLE Diamond (Humanity's Last Exam)：博士级跨学科闭卷前沿难题"},
-            {"key": "critpt-v2-hard", "label": "前沿科研推理", "format": "pct", "tooltip": "CritPt v2 Hard：前沿物理与高难度科研推理"},
+            {"key": critpt_key, "label": "前沿科研推理", "format": "pct", "tooltip": f"CritPt {critpt_ver} Hard：高难度前沿科学研究推理基准"},
+            {"key": "frontierphysics", "label": "前沿物理", "format": "pct", "tooltip": "FrontierPhysics：AA v5.1 新增高难度理论与应用物理推理评测"},
             {"key": "terminal-bench-science", "label": "科学计算", "format": "pct", "tooltip": "Terminal-Bench Science：科学计算与实验分析能力"},
             {"key": "aa-briefcase", "label": "办公实战 Elo", "format": "elo", "tooltip": "AA-Briefcase Elo：真实商业与专业职场任务质量评分"},
             {"key": "gdp-pdf", "label": "复杂文档解析", "format": "pct", "tooltip": "GDP-PDF：复杂版面与专业 PDF 文档提取推理准确率"},
-            {"key": "intelligenceIndex", "label": "智力指数", "format": "index", "tooltip": "Artificial Analysis Intelligence Index v5 综合智力指数"},
+            {"key": "intelligenceIndex", "label": "智力指数", "format": "index", "tooltip": f"Artificial Analysis Intelligence Index {index_version} 综合智力指数"},
         ],
         filter_fn=lambda m: True,
         sort_key="hle-diamond",
@@ -493,14 +545,14 @@ def build_aa_tracks(aa_raw: list, icon_manifest: dict, today_str: str):
         "aa_knowledge",
         "知识广度与抗幻觉榜 (Omniscience)",
         "知识与抗幻觉",
-        "Artificial Analysis Omniscience 专项评测，严格惩罚瞎编胡说，从全知指数、知识准确率、抗幻觉率、长文本推理（AA-LCR）与专业医疗问答多维度评估可靠性。",
+        "Artificial Analysis Omniscience 专项评测，严格惩罚瞎编胡说，从全知指数、知识准确率、抗幻觉率、复杂文档解析（GDP-PDF）与专业医疗问答多维度评估可靠性。",
         [
             {"key": "omniscience", "label": "全知指数", "primary": True, "format": "index", "tooltip": "AA Omniscience Index：综合衡量知识正确率与拒答/抗幻觉能力"},
             {"key": "omniscience-accuracy", "label": "知识准确率", "format": "pct", "tooltip": "高难度事实问答的直接回答正确率"},
             {"key": "omniscience-non-hallucination", "label": "抗幻觉率", "format": "pct", "tooltip": "不确定时不编造事实、保持诚实可靠的比例"},
-            {"key": "aa-lcr", "label": "长文本推理", "format": "pct", "tooltip": "AA-LCR：超长上下文跨文档推理能力"},
+            {"key": "gdp-pdf", "label": "复杂文档解析", "format": "pct", "tooltip": "GDP-PDF：长篇专业文档与复杂表格理解准确率"},
             {"key": "healthbench", "label": "专业医疗", "format": "pct", "tooltip": "HealthBench：专业临床与医学咨询准确度"},
-            {"key": "intelligenceIndex", "label": "智力指数", "format": "index", "tooltip": "Artificial Analysis Intelligence Index v5 综合智力指数"},
+            {"key": "intelligenceIndex", "label": "智力指数", "format": "index", "tooltip": f"Artificial Analysis Intelligence Index {index_version} 综合智力指数"},
         ],
         filter_fn=lambda m: True,
         sort_key="omniscience",
@@ -519,14 +571,14 @@ def build_aa_tracks(aa_raw: list, icon_manifest: dict, today_str: str):
             {"key": "price1mInputTokens", "label": "输入价 $/1M", "format": "usd", "lowerIsBetter": True, "tooltip": "每百万输入 Token API 价格（美元，越低越便宜）"},
             {"key": "price1mOutputTokens", "label": "输出价 $/1M", "format": "usd", "lowerIsBetter": True, "tooltip": "每百万输出 Token API 价格（美元，越低越便宜）"},
             {"key": "costPerTask", "label": "单任务成本", "format": "usdTask", "lowerIsBetter": True, "tooltip": "运行 Intelligence Index 单项任务的平均实际花费（含思考 Token，越低越省钱）"},
-            {"key": "intelligenceIndex", "label": "智力指数", "format": "index", "tooltip": "Artificial Analysis Intelligence Index v5 综合智力指数"},
+            {"key": "intelligenceIndex", "label": "智力指数", "format": "index", "tooltip": f"Artificial Analysis Intelligence Index {index_version} 综合智力指数"},
         ],
         filter_fn=lambda m: (m["scores"].get("outputSpeed") or 0) > 0 and m["scores"].get("intelligenceIndex") is not None,
         sort_key="outputSpeed",
         unit="tok/s",
     )
 
-    return tracks
+    return tracks, {"indexVersion": index_version, "tbVer": tb_ver, "fcVer": fc_ver, "critptVer": critpt_ver}
 
 
 def fetch_lmarena_config(config_name: str):
@@ -693,9 +745,10 @@ def main():
     tracks = {}
 
     # 1. Primary Source: Artificial Analysis
+    aa_schema = {"indexVersion": "v5.1.1", "tbVer": "4.1", "fcVer": "2.0", "critptVer": "v2"}
     try:
-        aa_raw = fetch_artificial_analysis_models()
-        aa_tracks = build_aa_tracks(aa_raw, icon_manifest, today_str)
+        aa_raw, index_version = fetch_artificial_analysis_models()
+        aa_tracks, aa_schema = build_aa_tracks(aa_raw, icon_manifest, today_str, index_version)
         tracks.update(aa_tracks)
     except Exception as e:
         print(f"[ERROR] Artificial Analysis fetch failed: {e}", file=sys.stderr)
@@ -831,7 +884,13 @@ def main():
                     "name": "Artificial Analysis",
                     "url": "https://artificialanalysis.ai/leaderboards/models",
                     "datasetUrl": "https://artificialanalysis.ai/evaluations/artificial-analysis-intelligence-index",
-                    "description": "全球权威独立 AI 模型综合评测机构。涵盖 Intelligence Index v5（含 FrontierCode 2.0、Terminal-Bench 4.0、HLE Diamond 前沿学术难题、CritPt v2 科研推理、AA-Briefcase 办公实战、AutomationBench、Omniscience 抗幻觉），并实测各模型吞吐速度（tok/s）、首字延迟与 API 定价。",
+                    "description": (
+                        f"全球权威独立 AI 模型综合评测机构。涵盖 Intelligence Index {aa_schema['indexVersion']}"
+                        f"（含 FrontierCode {aa_schema['fcVer']}、Terminal-Bench {aa_schema['tbVer']}、"
+                        f"HLE Diamond 前沿学术难题、CritPt {aa_schema['critptVer']} 科研推理、FrontierPhysics 前沿物理、"
+                        "AA-Briefcase 办公实战、AutomationBench、GDP-PDF 与 Omniscience 抗幻觉），"
+                        "并实测各模型吞吐速度（tok/s）、首字延迟与 API 定价。"
+                    ),
                     "publishDate": today_str,
                 },
                 {
