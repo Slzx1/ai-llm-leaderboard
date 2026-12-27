@@ -10,16 +10,76 @@
   const COMPARE_COLORS = ["#1d4ed8", "#059669", "#d97706", "#dc2626"];
   const PAGE_STEP = 50;
 
-  const NAV_GROUPS = {
-    index: ["aa_intelligence", "aa_coding", "aa_reasoning", "aa_knowledge", "aa_efficiency"],
-    pareto: ["aa_pareto"],
-    arena: ["lmarena_agent", "lmarena_text", "lmarena_webdev", "lmarena_vision"],
-  };
-
-  function getNavGroupForTrack(trackId) {
-    if (trackId === "aa_pareto") return "pareto";
-    if (NAV_GROUPS.arena.includes(trackId)) return "arena";
+  function getNavGroupForTrack(trackId, dataObj = state.data) {
+    const t = dataObj?.tracks?.[trackId];
+    if (t?.isParetoTrack || trackId === "aa_pareto") return "pareto";
+    if (t?.source === "lmarena" || String(trackId).startsWith("lmarena_")) return "arena";
     return "index";
+  }
+
+  function getNavGroupTracks(group, dataObj = state.data) {
+    if (!dataObj?.tracks) return [];
+    const order = Array.isArray(dataObj.meta?.trackOrder) && dataObj.meta.trackOrder.length
+      ? dataObj.meta.trackOrder
+      : Object.keys(dataObj.tracks);
+    const seen = new Set();
+    const allIds = [];
+    for (const id of [...order, ...Object.keys(dataObj.tracks)]) {
+      if (!seen.has(id) && dataObj.tracks[id]) {
+        seen.add(id);
+        allIds.push(id);
+      }
+    }
+    return allIds.filter((id) => getNavGroupForTrack(id, dataObj) === group);
+  }
+
+  function isValidPayload(json) {
+    if (!json || typeof json !== "object" || !json.tracks || typeof json.tracks !== "object") return false;
+    return Object.values(json.tracks).some(
+      (t) => t && Array.isArray(t.columns) && t.columns.length > 0 && Array.isArray(t.models) && t.models.length > 0
+    );
+  }
+
+  function shortCompareName(name) {
+    let s = String(name || "").trim();
+    // Strip trailing effort tier like (max), (xhigh), (high), (medium), (low), (Adaptive)
+    s = s.replace(/\s*\((?:max|xhigh|high|medium|low|minimal|adaptive|non-reasoning|reasoning)\)\s*$/i, "").trim();
+    // Shorten repeated leading family word only when followed by a distinguishing model name
+    s = s.replace(/^(?:Claude|Gemini|DeepSeek|Kimi|Qwen|Mistral|Llama|Grok)\s+(?=[A-Za-z0-9])/i, (match, _off, full) => {
+      const rest = full.slice(match.length);
+      return rest.length >= 4 ? "" : match;
+    });
+    return s.length > 14 ? `${s.slice(0, 13)}…` : s;
+  }
+
+  let bodyScrollLocked = false;
+  let lockedScrollY = 0;
+
+  function syncBodyScrollLock() {
+    const hasOverlay = Boolean(
+      (el.detailDrawer && el.detailDrawer.classList.contains("open")) ||
+      (el.compareModal && !el.compareModal.hidden) ||
+      (el.exportModal && !el.exportModal.hidden) ||
+      (el.sourcesModal && !el.sourcesModal.hidden)
+    );
+    if (hasOverlay && !bodyScrollLocked) {
+      lockedScrollY = window.scrollY || document.documentElement.scrollTop || 0;
+      const scrollbarGap = Math.max(0, window.innerWidth - document.documentElement.clientWidth);
+      document.documentElement.classList.add("is-scroll-locked");
+      document.body.classList.add("is-scroll-locked");
+      document.body.style.top = `-${lockedScrollY}px`;
+      if (scrollbarGap > 0) {
+        document.body.style.paddingRight = `${scrollbarGap}px`;
+      }
+      bodyScrollLocked = true;
+    } else if (!hasOverlay && bodyScrollLocked) {
+      document.documentElement.classList.remove("is-scroll-locked");
+      document.body.classList.remove("is-scroll-locked");
+      document.body.style.top = "";
+      document.body.style.paddingRight = "";
+      bodyScrollLocked = false;
+      window.scrollTo(0, lockedScrollY);
+    }
   }
 
   const state = {
@@ -458,7 +518,7 @@
       const raw = safeStorageGet(SWR_CACHE_KEY);
       if (!raw) return null;
       const parsed = JSON.parse(raw);
-      if (parsed?.tracks && parsed?.meta) return parsed;
+      if (isValidPayload(parsed)) return parsed;
     } catch {}
     return null;
   }
@@ -470,20 +530,21 @@
   }
 
   function applyPayload(json) {
+    if (!isValidPayload(json)) return;
     state.data = json;
     const hashTrack = location.hash.replace(/^#/, "");
-    const order = json.meta.trackOrder || Object.keys(json.tracks);
+    const order = (json.meta?.trackOrder || Object.keys(json.tracks)).filter((id) => json.tracks[id]);
     if (hashTrack && json.tracks[hashTrack]) {
       state.trackId = hashTrack;
     } else if (!json.tracks[state.trackId]) {
-      state.trackId = order[0];
+      state.trackId = order[0] || Object.keys(json.tracks)[0];
     }
 
-    state.navGroup = getNavGroupForTrack(state.trackId);
+    state.navGroup = getNavGroupForTrack(state.trackId, json);
     state.lastTrackByGroup[state.navGroup] = state.trackId;
 
     const activeTrack = getActiveTrack();
-    if (!activeTrack.columns.some((c) => c.key === state.sortKey)) {
+    if (activeTrack?.columns?.length && !activeTrack.columns.some((c) => c.key === state.sortKey)) {
       const primary = activeTrack.columns[0];
       state.sortKey = primary.key;
       state.sortDir = primary.lowerIsBetter ? "asc" : "desc";
@@ -503,7 +564,7 @@
       });
       if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
       const json = await resp.json();
-      if (!json?.tracks || !json?.meta) throw new Error("Invalid payload");
+      if (!isValidPayload(json)) throw new Error("Invalid payload");
       return json;
     } finally {
       clearTimeout(timer);
@@ -1079,7 +1140,8 @@
      ======================================================================== */
 
   function getActiveTrack() {
-    return state.data.tracks[state.trackId];
+    const tracks = state.data?.tracks || {};
+    return tracks[state.trackId] || Object.values(tracks)[0];
   }
 
   function getFilteredAndSortedModels(ignoreParetoFilter = false) {
@@ -1200,7 +1262,7 @@
   }
 
   function renderSubTracks(instant = false) {
-    const groupIds = (NAV_GROUPS[state.navGroup] || []).filter((id) => state.data.tracks[id]);
+    const groupIds = getNavGroupTracks(state.navGroup);
     if (groupIds.length <= 1) {
       el.subtrackSeg.hidden = true;
       return;
@@ -1777,6 +1839,7 @@
     el.drawerBackdrop.classList.add("open");
     el.detailDrawer.classList.add("open");
     el.detailDrawer.setAttribute("aria-hidden", "false");
+    syncBodyScrollLock();
   }
 
   function closeDrawer() {
@@ -1784,6 +1847,7 @@
     el.detailDrawer.classList.remove("open");
     el.detailDrawer.setAttribute("aria-hidden", "true");
     state.activeDrawerModel = null;
+    syncBodyScrollLock();
   }
 
   /* ========================================================================
@@ -1823,10 +1887,11 @@
           ? `<img src="${esc(v.icon)}" alt="${esc(v.name)}" data-mono="${v.mono ? "true" : "false"}" />`
           : "";
         return `
-          <span class="dock-chip">
+          <span class="dock-chip" title="${esc(m.name)}">
             ${img}
-            <span>${esc(m.name)}</span>
-            <button type="button" data-remove-compare="${esc(m.id)}" aria-label="移除">×</button>
+            <span class="dock-chip-full">${esc(m.name)}</span>
+            <span class="dock-chip-short">${esc(shortCompareName(m.name))}</span>
+            <button type="button" data-remove-compare="${esc(m.id)}" aria-label="移除 ${esc(m.name)}">×</button>
           </span>
         `;
       })
@@ -1935,6 +2000,7 @@
     `;
 
     el.compareModal.hidden = false;
+    syncBodyScrollLock();
 
     if (canRadar) {
       state.activeRadarArgs = [effectiveRadarCols, models, stats];
@@ -1950,6 +2016,7 @@
   function closeCompareModal() {
     el.compareModal.hidden = true;
     state.activeRadarArgs = null;
+    syncBodyScrollLock();
   }
 
   function drawRadarChart(canvas, cols, models, stats) {
@@ -2084,10 +2151,12 @@
       </div>
     `;
     el.sourcesModal.hidden = false;
+    syncBodyScrollLock();
   }
 
   function closeSourcesModal() {
     el.sourcesModal.hidden = true;
+    syncBodyScrollLock();
   }
 
   /* ========================================================================
@@ -2446,6 +2515,7 @@
     el.exportTrackSelect.value = exportState.trackId;
 
     el.exportModal.hidden = false;
+    syncBodyScrollLock();
     syncExportFormVisibility();
     requestAnimationFrame(() => syncTabIndicator(el.exportThemeSeg, true));
     refreshExportPreview();
@@ -2453,6 +2523,7 @@
 
   function closeExportModal() {
     el.exportModal.hidden = true;
+    syncBodyScrollLock();
     exportState.renderToken++;
     if (exportState.previewUrl) {
       URL.revokeObjectURL(exportState.previewUrl);
@@ -2501,9 +2572,11 @@
   }
 
   function switchNavGroup(group) {
-    if (!NAV_GROUPS[group] || !state.data) return;
+    if (!state.data) return;
+    const ids = getNavGroupTracks(group);
+    if (!ids.length) return;
     const preferred = state.lastTrackByGroup[group];
-    const target = state.data.tracks[preferred] ? preferred : NAV_GROUPS[group].find((id) => state.data.tracks[id]);
+    const target = ids.includes(preferred) ? preferred : ids[0];
     if (target) switchTrack(target);
   }
 
@@ -2642,7 +2715,13 @@
       }
       const tr = e.target.closest("tr[data-model-id]");
       if (!tr) return;
-      openModelDrawer(tr.getAttribute("data-model-id"));
+      const modelId = tr.getAttribute("data-model-id");
+      if (e.target.closest(".vendor-icon-box") && window.matchMedia && window.matchMedia("(max-width: 640px)").matches) {
+        e.stopPropagation();
+        toggleCompare(modelId);
+        return;
+      }
+      openModelDrawer(modelId);
     });
 
     el.drawerClose?.addEventListener("click", closeDrawer);

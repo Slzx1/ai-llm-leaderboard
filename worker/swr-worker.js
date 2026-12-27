@@ -20,25 +20,12 @@ const CORS_HEADERS = {
   "Access-Control-Allow-Headers": "Content-Type",
 };
 
-function extractInitialModels(html) {
-  const regex = /self\.__next_f\.push\(\[1,"([\s\S]*?)"\]\)/g;
-  let joined = "";
-  let m;
-  while ((m = regex.exec(html)) !== null) {
-    try {
-      joined += JSON.parse(`"${m[1]}"`);
-    } catch {
-      // skip malformed chunk
-    }
-  }
-  const idx = joined.indexOf('"initialModels":[{"id":');
-  if (idx === -1) return null;
-  const arrStart = joined.indexOf("[", idx);
+function extractJsonArrayAt(str, arrStart) {
   let depth = 0;
   let inStr = false;
   let esc = false;
-  for (let i = arrStart; i < joined.length; i++) {
-    const ch = joined[i];
+  for (let i = arrStart; i < str.length; i++) {
+    const ch = str[i];
     if (inStr) {
       if (esc) esc = false;
       else if (ch === "\\") esc = true;
@@ -49,12 +36,40 @@ function extractInitialModels(html) {
       else if (ch === "]") {
         depth--;
         if (depth === 0) {
-          return JSON.parse(joined.slice(arrStart, i + 1));
+          return JSON.parse(str.slice(arrStart, i + 1));
         }
       }
     }
   }
   return null;
+}
+
+function extractInitialModels(html) {
+  const regex = /self\.__next_f\.push\(\[\s*\d+\s*,\s*"([\s\S]*?)"\s*\]\)/g;
+  let joined = "";
+  let m;
+  while ((m = regex.exec(html)) !== null) {
+    try {
+      joined += JSON.parse(`"${m[1]}"`);
+    } catch {
+      // skip malformed chunk
+    }
+  }
+  const corpus = joined || html;
+  const keyRx = /"(?:initialModels|leaderboardModels|allModels|models)"\s*:\s*\[/g;
+  let best = null;
+  let km;
+  while ((km = keyRx.exec(corpus)) !== null) {
+    try {
+      const arr = extractJsonArrayAt(corpus, corpus.indexOf("[", km.index));
+      if (Array.isArray(arr) && arr.length >= 15 && arr[0] && typeof arr[0] === "object") {
+        if (!best || arr.length > best.length) best = arr;
+      }
+    } catch {
+      // keep trying other matches
+    }
+  }
+  return best;
 }
 
 async function buildFreshPayload() {
