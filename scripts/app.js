@@ -54,13 +54,46 @@
 
   let bodyScrollLocked = false;
   let lockedScrollY = 0;
+  const modalCloseTimers = new WeakMap();
+
+  function isModalOpen(modalEl) {
+    return Boolean(modalEl && !modalEl.hidden && !modalEl.classList.contains("is-closing"));
+  }
+
+  function openModal(modalEl) {
+    if (!modalEl) return;
+    const prevTimer = modalCloseTimers.get(modalEl);
+    if (prevTimer) {
+      clearTimeout(prevTimer);
+      modalCloseTimers.delete(modalEl);
+    }
+    modalEl.classList.remove("is-closing");
+    modalEl.hidden = false;
+    syncBodyScrollLock();
+  }
+
+  function closeModal(modalEl, onAfterClose = null) {
+    if (!modalEl || modalEl.hidden) return;
+    const prevTimer = modalCloseTimers.get(modalEl);
+    if (prevTimer) clearTimeout(prevTimer);
+    modalEl.classList.add("is-closing");
+    syncBodyScrollLock();
+    const timer = setTimeout(() => {
+      modalCloseTimers.delete(modalEl);
+      modalEl.hidden = true;
+      modalEl.classList.remove("is-closing");
+      syncBodyScrollLock();
+      if (typeof onAfterClose === "function") onAfterClose();
+    }, 145);
+    modalCloseTimers.set(modalEl, timer);
+  }
 
   function syncBodyScrollLock() {
     const hasOverlay = Boolean(
       (el.detailDrawer && el.detailDrawer.classList.contains("open")) ||
-      (el.compareModal && !el.compareModal.hidden) ||
-      (el.exportModal && !el.exportModal.hidden) ||
-      (el.sourcesModal && !el.sourcesModal.hidden)
+      isModalOpen(el.compareModal) ||
+      isModalOpen(el.exportModal) ||
+      isModalOpen(el.sourcesModal)
     );
     if (hasOverlay && !bodyScrollLocked) {
       lockedScrollY = window.scrollY || document.documentElement.scrollTop || 0;
@@ -840,15 +873,10 @@
     return `${Math.round(val)}`;
   }
 
-  function renderParetoPanel(pareto) {
-    const track = getActiveTrack();
-    if (!track.isParetoTrack) {
-      el.paretoSection.hidden = true;
-      return;
-    }
-    el.paretoSection.hidden = false;
+  let paretoShellReady = false;
 
-    const { cfg, valid, frontier, frontierSet, dominatorMap } = pareto;
+  function ensureParetoShell() {
+    if (paretoShellReady && document.getElementById("pareto-mode-seg")) return;
     const modeButtons = Object.values(PARETO_MODES)
       .map(
         (m) => `
@@ -872,45 +900,100 @@
             <button class="seg-btn ${state.paretoScale === "linear" ? "is-active" : ""}" data-pareto-scale="linear" type="button">Linear</button>
           </div>
         </div>
-        <div class="pareto-meta">
-          <span class="pareto-legend-item"><span class="pareto-line-sample"></span><strong class="mono">${frontier.length}</strong> 前沿</span>
-          <span class="pareto-legend-item"><span class="pareto-dot-sample"></span><span class="mono">${Math.max(0, valid.length - frontier.length)}</span> 候选</span>
-        </div>
+        <div class="pareto-meta" id="pareto-meta"></div>
       </div>
       <div class="pareto-stage" id="pareto-stage">
-        <svg class="pareto-svg" id="pareto-svg" aria-label="${esc(cfg.title)}"></svg>
+        <svg class="pareto-svg" id="pareto-svg"></svg>
         <div class="pareto-overlay" id="pareto-overlay"></div>
         <div class="pareto-tooltip" id="pareto-tooltip" role="tooltip"></div>
       </div>
     `;
 
-    requestAnimationFrame(() => {
-      syncTabIndicator(document.getElementById("pareto-mode-seg"), true);
-      syncTabIndicator(document.getElementById("pareto-scale-seg"), true);
+    const modeSeg = document.getElementById("pareto-mode-seg");
+    const scaleSeg = document.getElementById("pareto-scale-seg");
+
+    modeSeg?.addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-pareto-mode]");
+      if (!btn) return;
+      const nextMode = btn.getAttribute("data-pareto-mode");
+      if (state.paretoMode === nextMode) return;
+      state.paretoMode = nextMode;
+      state.paretoScale = PARETO_MODES[nextMode].defaultScale;
+      renderTable();
     });
 
-    el.paretoSection.querySelectorAll("[data-pareto-mode]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const nextMode = btn.getAttribute("data-pareto-mode");
-        state.paretoMode = nextMode;
-        state.paretoScale = PARETO_MODES[nextMode].defaultScale;
-        renderTable();
-      });
+    scaleSeg?.addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-pareto-scale]");
+      if (!btn) return;
+      const nextScale = btn.getAttribute("data-pareto-scale");
+      if (state.paretoScale === nextScale) return;
+      state.paretoScale = nextScale;
+      renderTable();
     });
 
-    el.paretoSection.querySelectorAll("[data-pareto-scale]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        state.paretoScale = btn.getAttribute("data-pareto-scale");
-        renderTable();
-      });
+    paretoShellReady = true;
+  }
+
+  function renderParetoPanel(pareto) {
+    const track = getActiveTrack();
+    if (!track.isParetoTrack) {
+      el.paretoSection.hidden = true;
+      return;
+    }
+
+    const wasHidden = el.paretoSection.hidden || !paretoShellReady;
+    ensureParetoShell();
+    el.paretoSection.hidden = false;
+
+    const { cfg, valid, frontier, frontierSet, dominatorMap } = pareto;
+    const modeSeg = document.getElementById("pareto-mode-seg");
+    const scaleSeg = document.getElementById("pareto-scale-seg");
+    const metaEl = document.getElementById("pareto-meta");
+
+    modeSeg?.querySelectorAll("[data-pareto-mode]").forEach((btn) => {
+      const active = btn.getAttribute("data-pareto-mode") === state.paretoMode;
+      btn.classList.toggle("is-active", active);
+      btn.setAttribute("aria-pressed", String(active));
     });
+
+    scaleSeg?.querySelectorAll("[data-pareto-scale]").forEach((btn) => {
+      const active = btn.getAttribute("data-pareto-scale") === state.paretoScale;
+      btn.classList.toggle("is-active", active);
+      btn.setAttribute("aria-pressed", String(active));
+    });
+
+    if (wasHidden) {
+      requestAnimationFrame(() => {
+        syncTabIndicator(modeSeg, true);
+        syncTabIndicator(scaleSeg, true);
+      });
+    } else {
+      syncTabIndicator(modeSeg, false);
+      syncTabIndicator(scaleSeg, false);
+    }
+
+    if (metaEl) {
+      metaEl.innerHTML = `
+        <span class="pareto-legend-item"><span class="pareto-line-sample"></span><strong class="mono">${frontier.length}</strong> 前沿</span>
+        <span class="pareto-legend-item"><span class="pareto-dot-sample"></span><span class="mono">${Math.max(0, valid.length - frontier.length)}</span> 候选</span>
+      `;
+    }
 
     const stage = document.getElementById("pareto-stage");
     const svg = document.getElementById("pareto-svg");
     const overlay = document.getElementById("pareto-overlay");
     const tooltip = document.getElementById("pareto-tooltip");
+    if (svg) svg.setAttribute("aria-label", cfg.title);
+    if (tooltip) tooltip.classList.remove("visible");
+
+    if (stage && !wasHidden) {
+      stage.classList.remove("is-updating");
+      void stage.offsetWidth;
+      stage.classList.add("is-updating");
+    }
 
     if (valid.length === 0) {
+      svg.innerHTML = "";
       overlay.innerHTML = `<div class="empty-state" style="padding-top:140px">无匹配数据</div>`;
       return;
     }
@@ -1268,8 +1351,35 @@
       return;
     }
 
+    const wasHidden = el.subtrackSeg.hidden;
     el.subtrackSeg.hidden = false;
-    const existingIndicator = el.subtrackSeg.querySelector(".tab-indicator");
+
+    const sig = groupIds
+      .map((id) => {
+        const t = state.data.tracks[id];
+        const cnt = t.supportsReleaseDedup
+          ? new Set(t.models.map((m) => m.releaseSlug || m.name)).size
+          : t.models.length;
+        return `${id}:${cnt}`;
+      })
+      .join("|");
+
+    if (el.subtrackSeg.dataset.sig === sig) {
+      // In-place toggle: preserves tactile :active press, focus ring, and smooth sliding indicator
+      el.subtrackSeg.querySelectorAll(".seg-btn[data-track]").forEach((btn) => {
+        const active = btn.getAttribute("data-track") === state.trackId;
+        btn.classList.toggle("is-active", active);
+        btn.setAttribute("aria-selected", String(active));
+      });
+      if (wasHidden || instant) {
+        requestAnimationFrame(() => syncTabIndicator(el.subtrackSeg, true));
+      } else {
+        syncTabIndicator(el.subtrackSeg, false);
+      }
+      return;
+    }
+
+    el.subtrackSeg.dataset.sig = sig;
     const buttonsHtml = groupIds
       .map((id) => {
         const t = state.data.tracks[id];
@@ -1293,16 +1403,7 @@
       .join("");
 
     el.subtrackSeg.innerHTML = `<span class="tab-indicator" aria-hidden="true"></span>${buttonsHtml}`;
-    if (existingIndicator?.classList.contains("is-ready") && !instant) {
-      const ind = el.subtrackSeg.querySelector(".tab-indicator");
-      ind.style.width = existingIndicator.style.width;
-      ind.style.transform = existingIndicator.style.transform;
-      ind.classList.add("is-ready");
-      void ind.offsetWidth;
-      syncTabIndicator(el.subtrackSeg, false);
-    } else {
-      requestAnimationFrame(() => syncTabIndicator(el.subtrackSeg, instant));
-    }
+    requestAnimationFrame(() => syncTabIndicator(el.subtrackSeg, true));
   }
 
   function renderInlineTelemetry(viewList) {
@@ -1372,6 +1473,20 @@
       state.vendor = "all";
     }
 
+    const sig = `${state.vendorRibbonExpanded ? "1" : "0"}|${sortedVendors.map(([vid, cnt]) => `${vid}:${cnt}`).join(",")}`;
+    el.vendorRibbon.classList.toggle("is-expanded", state.vendorRibbonExpanded);
+
+    if (el.vendorRibbon.dataset.sig === sig) {
+      // In-place active toggle: keeps CSS hover/active/color transitions uninterrupted
+      el.vendorSelect.value = state.vendor;
+      el.vendorRibbon.querySelectorAll(".vendor-chip[data-vendor]").forEach((btn) => {
+        btn.classList.toggle("is-active", btn.getAttribute("data-vendor") === state.vendor);
+      });
+      return;
+    }
+
+    el.vendorRibbon.dataset.sig = sig;
+
     el.vendorSelect.innerHTML =
       `<option value="all">全部厂商 (${sortedVendors.length})</option>` +
       sortedVendors
@@ -1381,7 +1496,6 @@
         })
         .join("");
 
-    el.vendorRibbon.classList.toggle("is-expanded", state.vendorRibbonExpanded);
     const toggleBtn =
       sortedVendors.length > 10
         ? `<button class="vendor-chip vendor-chip-toggle" data-toggle-vendors="1" type="button">
@@ -1999,8 +2113,7 @@
       </div>
     `;
 
-    el.compareModal.hidden = false;
-    syncBodyScrollLock();
+    openModal(el.compareModal);
 
     if (canRadar) {
       state.activeRadarArgs = [effectiveRadarCols, models, stats];
@@ -2014,9 +2127,9 @@
   }
 
   function closeCompareModal() {
-    el.compareModal.hidden = true;
-    state.activeRadarArgs = null;
-    syncBodyScrollLock();
+    closeModal(el.compareModal, () => {
+      state.activeRadarArgs = null;
+    });
   }
 
   function drawRadarChart(canvas, cols, models, stats) {
@@ -2150,13 +2263,11 @@
           .join("")}
       </div>
     `;
-    el.sourcesModal.hidden = false;
-    syncBodyScrollLock();
+    openModal(el.sourcesModal);
   }
 
   function closeSourcesModal() {
-    el.sourcesModal.hidden = true;
-    syncBodyScrollLock();
+    closeModal(el.sourcesModal);
   }
 
   /* ========================================================================
@@ -2514,21 +2625,20 @@
     exportState.type = presetType || (active.isParetoTrack ? "combined" : "table");
     el.exportTrackSelect.value = exportState.trackId;
 
-    el.exportModal.hidden = false;
-    syncBodyScrollLock();
+    openModal(el.exportModal);
     syncExportFormVisibility();
     requestAnimationFrame(() => syncTabIndicator(el.exportThemeSeg, true));
     refreshExportPreview();
   }
 
   function closeExportModal() {
-    el.exportModal.hidden = true;
-    syncBodyScrollLock();
     exportState.renderToken++;
-    if (exportState.previewUrl) {
-      URL.revokeObjectURL(exportState.previewUrl);
-      exportState.previewUrl = null;
-    }
+    closeModal(el.exportModal, () => {
+      if (exportState.previewUrl) {
+        URL.revokeObjectURL(exportState.previewUrl);
+        exportState.previewUrl = null;
+      }
+    });
   }
 
   async function handleDirectCompareExport() {
