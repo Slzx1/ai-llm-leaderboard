@@ -5,6 +5,7 @@ import android.app.Activity;
 import android.content.ContentResolver;
 import android.content.ContentValues;
 import android.content.Intent;
+import android.content.res.Configuration;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
@@ -190,11 +191,29 @@ public class MainActivity extends Activity {
         );
     }
 
+    private boolean isNightMode(Configuration config) {
+        if (config == null) return false;
+        return (config.uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
+    }
+
+    @Override
+    public void onConfigurationChanged(Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        final boolean dark = isNightMode(newConfig);
+        if (webView != null) {
+            webView.post(() -> webView.evaluateJavascript(
+                    "if (typeof window.__onSystemThemeChange === 'function') window.__onSystemThemeChange(" + dark + ");",
+                    null
+            ));
+        }
+        hideStatusBar();
+    }
+
     private void applySystemBarTheme(final boolean isDark) {
         currentDark = isDark;
         runOnUiThread(() -> {
             Window window = getWindow();
-            window.setNavigationBarColor(isDark ? Color.parseColor("#0F1115") : Color.parseColor("#F7F7F5"));
+            window.setNavigationBarColor(isDark ? Color.parseColor("#0D0F12") : Color.parseColor("#F5F6F8"));
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 WindowInsetsController ctrl = window.getInsetsController();
                 if (ctrl != null) {
@@ -210,7 +229,17 @@ public class MainActivity extends Activity {
 
     private class AndroidBridge {
         @JavascriptInterface
+        public boolean isSystemDark() {
+            return isNightMode(getResources().getConfiguration());
+        }
+
+        @JavascriptInterface
         public void setTheme(boolean isDark) {
+            applySystemBarTheme(isDark);
+        }
+
+        @JavascriptInterface
+        public void onThemeChanged(boolean isDark) {
             applySystemBarTheme(isDark);
         }
 

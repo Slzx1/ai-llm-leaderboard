@@ -3,15 +3,33 @@
 
   const LOCAL_DATA_URL = "data/leaderboard.json";
   const REMOTE_CDN_URL = "https://raw.githubusercontent.com/Slzx1/ai-llm-leaderboard/main/data/leaderboard.json";
-  const SWR_CACHE_KEY = "modelrank_swr_cache_v2";
+  const SWR_CACHE_KEY = "modelrank_swr_cache_v3";
   const SWR_EDGE_KEY = "modelrank_edge_api_url";
-  const SWR_DEDUP_MS = 5 * 60 * 1000; // 5 min minimum interval between passive focus/online revalidations
+  const SWR_DEDUP_MS = 5 * 60 * 1000;
   const REPO_URL = "https://github.com/Slzx1/ai-llm-leaderboard";
-  const COMPARE_COLORS = ["#1a56db", "#0d9488", "#d97706", "#e11d48"];
+  const COMPARE_COLORS = ["#1d4ed8", "#059669", "#d97706", "#dc2626"];
   const PAGE_STEP = 50;
+
+  const NAV_GROUPS = {
+    index: ["aa_intelligence", "aa_coding", "aa_reasoning", "aa_knowledge", "aa_efficiency"],
+    pareto: ["aa_pareto"],
+    arena: ["lmarena_agent", "lmarena_text", "lmarena_webdev", "lmarena_vision"],
+  };
+
+  function getNavGroupForTrack(trackId) {
+    if (trackId === "aa_pareto") return "pareto";
+    if (NAV_GROUPS.arena.includes(trackId)) return "arena";
+    return "index";
+  }
 
   const state = {
     data: null,
+    navGroup: "index",
+    lastTrackByGroup: {
+      index: "aa_intelligence",
+      pareto: "aa_pareto",
+      arena: "lmarena_agent",
+    },
     trackId: "aa_intelligence",
     sortKey: "intelligenceIndex",
     sortDir: "desc",
@@ -21,8 +39,8 @@
     dedupRelease: true,
     flagshipOnly: false,
     paretoOnly: false,
-    paretoMode: "priceBlended", // priceBlended | costPerTask | outputSpeed
-    paretoScale: "log", // log | linear
+    paretoMode: "priceBlended",
+    paretoScale: "log",
     vendorRibbonExpanded: false,
     visibleCount: PAGE_STEP,
     compareIds: [],
@@ -36,11 +54,17 @@
   };
 
   const el = {
-    trackTabs: document.getElementById("track-tabs"),
-    summaryStrip: document.getElementById("summary-strip"),
-    trackDescBar: document.getElementById("track-desc-bar"),
+    primaryNav: document.getElementById("primary-nav"),
+    subnavRow: document.getElementById("subnav-row"),
+    subtrackSeg: document.getElementById("subtrack-seg"),
+    subnavLeader: document.getElementById("subnav-leader"),
+    subnavSource: document.getElementById("subnav-source"),
+    toolbar: document.getElementById("toolbar"),
     searchInput: document.getElementById("search-input"),
     searchClear: document.getElementById("search-clear"),
+    btnMobileFilter: document.getElementById("btn-mobile-filter"),
+    mobileFilterBadge: document.getElementById("mobile-filter-badge"),
+    licenseSeg: document.getElementById("license-seg"),
     vendorSelect: document.getElementById("vendor-select"),
     vendorRibbon: document.getElementById("vendor-ribbon"),
     paretoOnly: document.getElementById("pareto-only"),
@@ -53,16 +77,12 @@
     tableHead: document.getElementById("table-head"),
     tableBody: document.getElementById("table-body"),
     tableFooter: document.getElementById("table-footer"),
-    syncIndicator: document.querySelector(".sync-indicator"),
+    syncDot: document.getElementById("sync-dot"),
     syncStatusLabel: document.getElementById("sync-status-label"),
     btnSources: document.getElementById("btn-sources"),
     btnExport: document.getElementById("btn-export"),
     btnRefresh: document.getElementById("btn-refresh"),
-    themeSwitcher: document.getElementById("theme-switcher"),
-    btnThemeMobile: document.getElementById("btn-theme-mobile"),
-    toolbar: document.getElementById("toolbar"),
-    btnMobileFilter: document.getElementById("btn-mobile-filter"),
-    mobileFilterBadge: document.getElementById("mobile-filter-badge"),
+    themeToggleBtn: document.getElementById("theme-toggle-btn"),
     drawerBackdrop: document.getElementById("drawer-backdrop"),
     detailDrawer: document.getElementById("detail-drawer"),
     drawerTitleGroup: document.getElementById("drawer-title-group"),
@@ -98,11 +118,119 @@
     sourcesModal: document.getElementById("sources-modal"),
     sourcesModalClose: document.getElementById("sources-modal-close"),
     sourcesModalBody: document.getElementById("sources-modal-body"),
-    toast: document.getElementById("toast"),
+    toastContainer: document.getElementById("toast-container"),
   };
 
   /* ========================================================================
-     Utilities & Column-Aware Formatters
+     Sliding Tab Indicator (bilibili-downloader signature motion)
+     ======================================================================== */
+
+  function syncTabIndicator(container, instant = false) {
+    if (!container) return;
+    const indicator = container.querySelector(".tab-indicator");
+    const activeBtn = container.querySelector(".is-active:not([hidden])");
+    if (!indicator || !activeBtn) return;
+    const width = activeBtn.offsetWidth;
+    if (!width) return;
+    if (instant) {
+      indicator.style.transition = "none";
+    }
+    indicator.style.width = `${width}px`;
+    indicator.style.transform = `translateX(${activeBtn.offsetLeft}px)`;
+    indicator.classList.add("is-ready");
+    if (instant) {
+      void indicator.offsetWidth;
+      indicator.style.transition = "";
+    }
+  }
+
+  function syncAllVisibleIndicators(instant = false) {
+    syncTabIndicator(el.primaryNav, instant);
+    if (el.subtrackSeg && !el.subtrackSeg.hidden) {
+      syncTabIndicator(el.subtrackSeg, instant);
+    }
+    syncTabIndicator(el.licenseSeg, instant);
+    if (el.paretoSection && !el.paretoSection.hidden) {
+      syncTabIndicator(document.getElementById("pareto-mode-seg"), instant);
+      syncTabIndicator(document.getElementById("pareto-scale-seg"), instant);
+    }
+    if (el.exportModal && !el.exportModal.hidden) {
+      syncTabIndicator(el.exportThemeSeg, instant);
+    }
+  }
+
+  /* ========================================================================
+     Dynamic Island Frosted Toast (Single-Capsule Morph)
+     ======================================================================== */
+
+  let toastHideTimer = null;
+  let toastRemoveTimer = null;
+
+  function showToast(message, type = "info") {
+    const container = el.toastContainer;
+    if (!container) return;
+
+    const topbar = document.querySelector(".topbar");
+    if (topbar) {
+      const h = Math.ceil(topbar.getBoundingClientRect().height);
+      if (h > 0) document.documentElement.style.setProperty("--topbar-h", `${h}px`);
+    }
+
+    if (toastHideTimer) {
+      clearTimeout(toastHideTimer);
+      toastHideTimer = null;
+    }
+    if (toastRemoveTimer) {
+      clearTimeout(toastRemoveTimer);
+      toastRemoveTimer = null;
+    }
+
+    const dismiss = (node) => {
+      if (!node || !node.isConnected) return;
+      node.classList.remove("show", "is-morphing");
+      toastRemoveTimer = setTimeout(() => {
+        if (node.isConnected) node.remove();
+        toastRemoveTimer = null;
+      }, 250);
+    };
+
+    let toast = container.querySelector(".toast");
+    if (toast) {
+      const wasShowing = toast.classList.contains("show");
+      toast.className = `toast toast-${type} show`;
+      const textEl = toast.querySelector(".toast-text");
+      if (textEl) textEl.textContent = String(message ?? "");
+      else toast.innerHTML = `<span class="toast-dot"></span><span class="toast-text">${esc(message)}</span>`;
+      if (wasShowing) {
+        void toast.offsetWidth;
+        toast.classList.add("is-morphing");
+      }
+    } else {
+      toast = document.createElement("div");
+      toast.className = `toast toast-${type}`;
+      toast.innerHTML = `<span class="toast-dot"></span><span class="toast-text">${esc(message)}</span>`;
+      toast.addEventListener("click", () => {
+        if (toastHideTimer) {
+          clearTimeout(toastHideTimer);
+          toastHideTimer = null;
+        }
+        dismiss(toast);
+      });
+      container.appendChild(toast);
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => toast.classList.add("show"));
+      });
+    }
+
+    const duration = type === "error" ? 2800 : 1500;
+    toastHideTimer = setTimeout(() => {
+      toastHideTimer = null;
+      dismiss(toast);
+    }, duration);
+  }
+
+  /* ========================================================================
+     Utilities & Formatters
      ======================================================================== */
 
   function esc(str) {
@@ -147,37 +275,28 @@
   function formatContext(ctx) {
     if (!ctx) return "—";
     if (ctx >= 1_000_000) {
-      const m = (ctx / 1_000_000).toFixed(1).replace(/\.0$/, "");
-      return `${m}M`;
+      return `${(ctx / 1_000_000).toFixed(1).replace(/\.0$/, "")}M`;
     }
     if (ctx >= 1_000) return `${Math.round(ctx / 1_000)}K`;
     return String(ctx);
   }
 
   function formatDateTimeLocal(iso) {
-    if (!iso) return "未知";
+    if (!iso) return "—";
     const d = new Date(iso);
     if (Number.isNaN(d.getTime())) return iso;
     const pad = (x) => String(x).padStart(2, "0");
     return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
   }
 
-  function formatRelativeTime(iso) {
-    if (!iso) return "";
+  function formatShortRelativeTime(iso) {
+    if (!iso) return "—";
     const diffMin = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 60000));
     if (diffMin < 1) return "刚刚";
-    if (diffMin < 60) return `${diffMin} 分钟前`;
+    if (diffMin < 60) return `${diffMin}m`;
     const hrs = Math.floor(diffMin / 60);
-    if (hrs < 24) return `${hrs} 小时前`;
-    return `${Math.floor(hrs / 24)} 天前`;
-  }
-
-  let toastTimeout = null;
-  function showToast(msg) {
-    el.toast.textContent = msg;
-    el.toast.classList.add("show");
-    clearTimeout(toastTimeout);
-    toastTimeout = setTimeout(() => el.toast.classList.remove("show"), 3200);
+    if (hrs < 24) return `${hrs}h`;
+    return `${Math.floor(hrs / 24)}d`;
   }
 
   function getVendor(vendorId) {
@@ -186,7 +305,7 @@
     return {
       id: vendorId || "unknown",
       name: vendorId ? vendorId.toUpperCase() : "Unknown",
-      nameZh: vendorId || "未知厂商",
+      nameZh: vendorId || "Unknown",
       icon: "",
       mono: false,
     };
@@ -197,11 +316,11 @@
     const cls = sizeClass ? `vendor-icon-box ${sizeClass}` : "vendor-icon-box";
     if (v.icon) {
       return `
-        <span class="${cls}" title="${esc(v.name)}${v.nameZh && v.nameZh !== v.name ? ` (${esc(v.nameZh)})` : ""}">
+        <span class="${cls}" title="${esc(v.name)}">
           <img
             class="vendor-icon-img"
             src="${esc(v.icon)}"
-            alt="${esc(v.name)} 官方图标"
+            alt="${esc(v.name)}"
             data-mono="${v.mono ? "true" : "false"}"
             loading="lazy"
             onerror="this.style.display='none';this.nextElementSibling.style.display='inline';"
@@ -218,10 +337,16 @@
   }
 
   /* ========================================================================
-     Theme Management (light | dark | auto, persisted safely)
+     3-State Theme Engine (auto / light / dark + Android Live Bridge)
      ======================================================================== */
 
   const THEME_STORAGE_KEY = "modelrank_theme_mode";
+  const THEME_MODES = ["auto", "light", "dark"];
+  const THEME_LABELS = {
+    auto: "主题：跟随系统",
+    light: "主题：浅色",
+    dark: "主题：深色",
+  };
   const themeMediaQuery = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
   let currentThemeMode = "auto";
 
@@ -236,81 +361,69 @@
   function safeStorageSet(key, val) {
     try {
       localStorage.setItem(key, val);
-    } catch {
-      // Ignore storage restrictions in privacy/sandboxed modes
-    }
+    } catch {}
   }
 
-  function resolveTheme(mode) {
-    if (mode === "light" || mode === "dark") return mode;
-    return themeMediaQuery && themeMediaQuery.matches ? "dark" : "light";
+  function getSystemDark() {
+    try {
+      if (window.AndroidBridge && typeof window.AndroidBridge.isSystemDark === "function") {
+        return !!window.AndroidBridge.isSystemDark();
+      }
+    } catch {}
+    return !!(themeMediaQuery && themeMediaQuery.matches);
   }
 
-  function applyThemeMode(mode, persist = true) {
-    const normalized = mode === "light" || mode === "dark" || mode === "auto" ? mode : "auto";
+  function applyThemeMode(mode, persist = true, overrideSystemDark = null) {
+    const normalized = THEME_MODES.includes(mode) ? mode : "auto";
     currentThemeMode = normalized;
-    const resolved = resolveTheme(normalized);
+    const sysDark = overrideSystemDark !== null ? !!overrideSystemDark : getSystemDark();
+    const isDark = normalized === "dark" || (normalized === "auto" && sysDark);
+    const resolved = isDark ? "dark" : "light";
 
     document.documentElement.setAttribute("data-theme", resolved);
     document.documentElement.setAttribute("data-theme-mode", normalized);
 
     const meta = document.querySelector('meta[name="color-scheme"]');
-    if (meta) {
-      meta.setAttribute("content", normalized === "auto" ? "light dark" : resolved);
-    }
+    if (meta) meta.setAttribute("content", normalized === "auto" ? "light dark" : resolved);
     const themeColor = document.querySelector('meta[name="theme-color"]');
-    if (themeColor) {
-      themeColor.setAttribute("content", resolved === "dark" ? "#161920" : "#ffffff");
+    if (themeColor) themeColor.setAttribute("content", isDark ? "#15181e" : "#ffffff");
+
+    if (el.themeToggleBtn) {
+      const label = THEME_LABELS[normalized];
+      el.themeToggleBtn.title = label;
+      el.themeToggleBtn.setAttribute("aria-label", label);
     }
-    if (window.AndroidBridge && typeof window.AndroidBridge.setTheme === "function") {
-      try {
-        window.AndroidBridge.setTheme(resolved === "dark");
-      } catch {}
-    }
+
+    try {
+      if (window.AndroidBridge) {
+        if (typeof window.AndroidBridge.setTheme === "function") {
+          window.AndroidBridge.setTheme(isDark);
+        } else if (typeof window.AndroidBridge.onThemeChanged === "function") {
+          window.AndroidBridge.onThemeChanged(isDark);
+        }
+      }
+    } catch {}
 
     if (persist) {
       safeStorageSet(THEME_STORAGE_KEY, normalized);
       safeStorageSet("modelrank_theme", normalized);
     }
 
-    if (el.themeSwitcher) {
-      el.themeSwitcher.querySelectorAll(".theme-btn").forEach((btn) => {
-        const isActive = btn.getAttribute("data-theme-mode") === normalized;
-        btn.classList.toggle("active", isActive);
-        btn.setAttribute("aria-pressed", String(isActive));
-      });
-    }
-
-    if (el.btnThemeMobile) {
-      const iconMap = {
-        light: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>',
-        dark: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>',
-        auto: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 3v18"/><path d="M12 3a9 9 0 0 1 0 18Z" fill="currentColor" fill-opacity="0.22"/></svg>',
-      };
-      const labelMap = { light: "当前：浅色模式（点按切换）", dark: "当前：深色模式（点按切换）", auto: "当前：跟随系统（点按切换）" };
-      el.btnThemeMobile.innerHTML = iconMap[normalized] || iconMap.auto;
-      el.btnThemeMobile.title = labelMap[normalized] || labelMap.auto;
-      el.btnThemeMobile.setAttribute("aria-label", labelMap[normalized] || "切换主题");
-    }
-
-    // Re-render open radar canvas so gridlines & labels match new theme immediately
-    if (el.compareModal?.classList.contains("open") && state.activeRadarArgs) {
+    if (el.compareModal && !el.compareModal.hidden && state.activeRadarArgs) {
       const canvas = document.getElementById("radar-canvas");
-      if (canvas) {
-        drawRadarChart(canvas, ...state.activeRadarArgs);
-      }
+      if (canvas) drawRadarChart(canvas, ...state.activeRadarArgs);
     }
   }
 
   function initTheme() {
     const saved = safeStorageGet(THEME_STORAGE_KEY) || safeStorageGet("modelrank_theme");
-    const mode = saved === "light" || saved === "dark" || saved === "auto" ? saved : "auto";
+    const mode = THEME_MODES.includes(saved) ? saved : "auto";
     applyThemeMode(mode, false);
 
     if (themeMediaQuery) {
-      const onSystemChange = () => {
+      const onSystemChange = (e) => {
         if (currentThemeMode === "auto") {
-          applyThemeMode("auto", false);
+          applyThemeMode("auto", false, e.matches);
         }
       };
       if (typeof themeMediaQuery.addEventListener === "function") {
@@ -319,13 +432,16 @@
         themeMediaQuery.addListener(onSystemChange);
       }
     }
+
+    window.__onSystemThemeChange = (isDark) => {
+      if (currentThemeMode === "auto") {
+        applyThemeMode("auto", false, !!isDark);
+      }
+    };
   }
 
   /* ========================================================================
      SWR (Stale-While-Revalidate) Data Engine
-     1. Stale: Immediately hydrates from localStorage cache in <5ms
-     2. Revalidate: Parallel timeout-protected check across Pages / CDN / Edge Worker, picking newest generatedAt
-     3. Focus & Online Revalidation: Refreshes automatically when returning to tab
      ======================================================================== */
 
   function getConfiguredEdgeApi() {
@@ -343,18 +459,14 @@
       if (!raw) return null;
       const parsed = JSON.parse(raw);
       if (parsed?.tracks && parsed?.meta) return parsed;
-    } catch {
-      // ignore corrupted cache
-    }
+    } catch {}
     return null;
   }
 
   function writeSwrCache(json) {
     try {
       safeStorageSet(SWR_CACHE_KEY, JSON.stringify(json));
-    } catch {
-      // ignore quota exceeded
-    }
+    } catch {}
   }
 
   function applyPayload(json) {
@@ -367,6 +479,9 @@
       state.trackId = order[0];
     }
 
+    state.navGroup = getNavGroupForTrack(state.trackId);
+    state.lastTrackByGroup[state.navGroup] = state.trackId;
+
     const activeTrack = getActiveTrack();
     if (!activeTrack.columns.some((c) => c.key === state.sortKey)) {
       const primary = activeTrack.columns[0];
@@ -374,7 +489,7 @@
       state.sortDir = primary.lowerIsBetter ? "asc" : "desc";
     }
 
-    renderAll();
+    renderAll(true);
     updateSyncStatus();
   }
 
@@ -403,24 +518,23 @@
     if (edgeApi) {
       const sep = edgeApi.includes("?") ? "&" : "?";
       candidates.push({
-        label: "Cloudflare Edge SWR",
+        label: "Edge SWR",
         url: force ? `${edgeApi}${sep}force=1&t=${Date.now()}` : edgeApi,
       });
     }
 
     if (isLocalHost) {
       candidates.push({
-        label: "本地预览快照",
+        label: "Local",
         url: force ? `${LOCAL_DATA_URL}?t=${Date.now()}` : LOCAL_DATA_URL,
       });
     } else {
-      // Race same-origin GitHub Pages snapshot + Fastly GitHub Raw CDN in parallel; pick the newest valid snapshot
       candidates.push({
-        label: "Pages 站点快照",
+        label: "Pages",
         url: force ? `${LOCAL_DATA_URL}?t=${Date.now()}` : LOCAL_DATA_URL,
       });
       candidates.push({
-        label: "GitHub CDN (SWR)",
+        label: "GitHub CDN",
         url: force ? `${REMOTE_CDN_URL}?t=${Date.now()}` : REMOTE_CDN_URL,
       });
     }
@@ -445,11 +559,8 @@
         if (resolved) return;
         resolved = true;
         if (graceTimer) clearTimeout(graceTimer);
-        if (successes.length > 0) {
-          resolve(pickBest(successes));
-        } else {
-          reject(firstErr || new Error("所有数据源均不可达"));
-        }
+        if (successes.length > 0) resolve(pickBest(successes));
+        else reject(firstErr || new Error("网络不可用"));
       };
 
       candidates.forEach((c) => {
@@ -457,7 +568,6 @@
           .then((json) => {
             successes.push({ json, source: c.label });
             if (successes.length === 1 && candidates.length > 1 && !graceTimer) {
-              // Allow up to 1.2s for peer endpoints to respond with a newer snapshot; never stall 6s on a blocked CDN
               graceTimer = setTimeout(finish, 1200);
             }
           })
@@ -466,9 +576,7 @@
           })
           .finally(() => {
             settledCount += 1;
-            if (settledCount === candidates.length) {
-              finish();
-            }
+            if (settledCount === candidates.length) finish();
           });
       });
     });
@@ -476,15 +584,14 @@
 
   async function revalidateSwr({ force = false, silent = true } = {}) {
     if (state.revalidating) return;
-    if (!force && Date.now() - state.lastRevalidatedAt < SWR_DEDUP_MS && state.data) {
-      return;
-    }
+    if (!force && Date.now() - state.lastRevalidatedAt < SWR_DEDUP_MS && state.data) return;
 
     state.revalidating = true;
-    el.syncIndicator?.classList.add("is-revalidating");
+    el.syncDot?.classList.remove("is-online");
+    el.syncDot?.classList.add("is-syncing");
     if (!silent) {
-      el.btnRefresh.classList.add("is-loading");
-      el.btnRefresh.disabled = true;
+      el.btnRefresh?.classList.add("is-spinning");
+      if (el.btnRefresh) el.btnRefresh.disabled = true;
     }
     updateSyncStatus();
 
@@ -504,34 +611,35 @@
         writeSwrCache(json);
         applyPayload(json);
         if (prevHash && nextHash !== prevHash) {
-          showToast(`SWR 已同步最新排行数据 (${formatDateTimeLocal(json.meta.generatedAt)})`);
-        } else if (!silent) {
-          showToast(`已加载最新排行数据 (${source})`);
+          showToast("已同步最新榜单", "success");
+        } else if (force) {
+          showToast("已刷新", "success");
         }
-      } else if (!silent) {
-        showToast(`已是最新排行（数据指纹 ${nextHash.slice(0, 8)} · ${source}）`);
+      } else if (force) {
+        showToast("已是最新", "success");
       }
     } catch (err) {
       if (!silent || !state.data) {
-        showToast(`后台校验失败：${err.message}`);
+        showToast(`刷新失败：${err.message}`, "error");
       }
     } finally {
       state.revalidating = false;
-      el.syncIndicator?.classList.remove("is-revalidating");
-      el.btnRefresh.classList.remove("is-loading");
-      el.btnRefresh.disabled = false;
+      el.syncDot?.classList.remove("is-syncing");
+      el.syncDot?.classList.add("is-online");
+      el.btnRefresh?.classList.remove("is-spinning");
+      if (el.btnRefresh) el.btnRefresh.disabled = false;
       updateSyncStatus();
     }
   }
 
   function updateSyncStatus() {
+    if (!el.syncStatusLabel) return;
     if (state.revalidating) {
-      el.syncStatusLabel.textContent = "SWR 后台校验更新中...";
+      el.syncStatusLabel.textContent = "同步中";
       return;
     }
     if (!state.data) return;
-    const gen = state.data.meta.generatedAt;
-    el.syncStatusLabel.textContent = `SWR 已保鲜 · 数据更新于 ${formatRelativeTime(gen)}`;
+    el.syncStatusLabel.textContent = formatShortRelativeTime(state.data.meta.generatedAt);
   }
 
   /* ========================================================================
@@ -541,33 +649,30 @@
   const PARETO_MODES = {
     priceBlended: {
       key: "priceBlended",
-      shortLabel: "综合价 $/1M",
-      title: "智力指数 vs 综合 API 价格 ($/1M Tokens)",
-      axisLabel: "综合 API 价格 ($/1M Tokens，越左越省钱 ←)",
+      shortLabel: "$/1M",
+      title: "AA Index vs Blended Price ($/1M)",
+      axisLabel: "Blended Price ($/1M Tokens) ←",
       lowerIsBetter: true,
       defaultScale: "log",
       format: "usd",
-      unitNote: "按输入:输出 3:1 加权，仅统计公开有效 API 报价 (>$0) 模型",
     },
     costPerTask: {
       key: "costPerTask",
-      shortLabel: "单任务成本 $/Task",
-      title: "智力指数 vs 单任务实际成本 ($/Task，含推理思考 Token)",
-      axisLabel: "单任务平均花费 ($/Task，越左越省钱 ←)",
+      shortLabel: "$/Task",
+      title: "AA Index vs Cost per Task ($)",
+      axisLabel: "Cost per Task ($) ←",
       lowerIsBetter: true,
       defaultScale: "log",
       format: "usdTask",
-      unitNote: "Artificial Analysis 实测单任务总花费（含思考链 Token 消耗，>$0）",
     },
     outputSpeed: {
       key: "outputSpeed",
-      shortLabel: "输出速度 tok/s",
-      title: "智力指数 vs 实测输出速度 (Tokens/s)",
-      axisLabel: "实测输出速度 (Tokens/s，越右越快 →)",
+      shortLabel: "tok/s",
+      title: "AA Index vs Output Speed (tok/s)",
+      axisLabel: "Output Speed (tok/s) →",
       lowerIsBetter: false,
       defaultScale: "linear",
       format: "speed",
-      unitNote: "同时在「更聪明」与「更快」两个维度上无严格更优替代的模型前沿",
     },
   };
 
@@ -576,8 +681,7 @@
   }
 
   function getActiveParetoModeKey(track) {
-    if (track?.isParetoTrack) return state.paretoMode;
-    return "priceBlended";
+    return track?.isParetoTrack ? state.paretoMode : "priceBlended";
   }
 
   function getModelParetoVal(model, key) {
@@ -592,8 +696,7 @@
     for (const m of models) {
       const y = getModelParetoVal(m, "intelligenceIndex");
       const x = getModelParetoVal(m, cfg.key);
-      if (y == null || x == null || Number.isNaN(y) || Number.isNaN(x)) continue;
-      if (x <= 0) continue; // Exclude unpriced ($0) or 0-speed models from frontier math
+      if (y == null || x == null || Number.isNaN(y) || Number.isNaN(x) || x <= 0) continue;
       valid.push({ model: m, x, y });
     }
 
@@ -601,50 +704,37 @@
     const frontierSet = new Set();
 
     if (cfg.lowerIsBetter) {
-      // Lower X is better, Higher Y is better
       valid.sort((a, b) => (a.x !== b.x ? a.x - b.x : b.y - a.y));
-      let bestY = -Infinity;
-      let lastX = null;
-      for (const pt of valid) {
-        if (pt.y > bestY + 1e-9 || (lastX !== null && Math.abs(pt.x - lastX) < 1e-9 && Math.abs(pt.y - bestY) < 1e-9)) {
-          frontier.push(pt);
-          frontierSet.add(pt.model.id);
-          if (pt.y > bestY) {
-            bestY = pt.y;
-            lastX = pt.x;
-          }
-        }
-      }
     } else {
-      // Higher X is better, Higher Y is better
       valid.sort((a, b) => (a.x !== b.x ? b.x - a.x : b.y - a.y));
-      let bestY = -Infinity;
-      let lastX = null;
-      for (const pt of valid) {
-        if (pt.y > bestY + 1e-9 || (lastX !== null && Math.abs(pt.x - lastX) < 1e-9 && Math.abs(pt.y - bestY) < 1e-9)) {
-          frontier.push(pt);
-          frontierSet.add(pt.model.id);
-          if (pt.y > bestY) {
-            bestY = pt.y;
-            lastX = pt.x;
-          }
-        }
-      }
-      frontier.sort((a, b) => a.x - b.x);
     }
 
-    // For every dominated point, identify the strongest frontier model dominating it
+    let bestY = -Infinity;
+    let lastX = null;
+    for (const pt of valid) {
+      if (
+        pt.y > bestY + 1e-9 ||
+        (lastX !== null && Math.abs(pt.x - lastX) < 1e-9 && Math.abs(pt.y - bestY) < 1e-9)
+      ) {
+        frontier.push(pt);
+        frontierSet.add(pt.model.id);
+        if (pt.y > bestY) {
+          bestY = pt.y;
+          lastX = pt.x;
+        }
+      }
+    }
+    if (!cfg.lowerIsBetter) frontier.sort((a, b) => a.x - b.x);
+
     const dominatorMap = new Map();
     for (const pt of valid) {
       if (frontierSet.has(pt.model.id)) continue;
       let bestDom = null;
       for (const f of frontier) {
-        const xBetterOrEq = cfg.lowerIsBetter ? f.x <= pt.x + 1e-9 : f.x >= pt.x - 1e-9;
-        const yBetterOrEq = f.y >= pt.y - 1e-9;
-        const strictlyBetter = (cfg.lowerIsBetter ? f.x < pt.x - 1e-9 : f.x > pt.x + 1e-9) || f.y > pt.y + 1e-9;
-        if (xBetterOrEq && yBetterOrEq && strictlyBetter) {
-          if (!bestDom || f.y > bestDom.y) bestDom = f;
-        }
+        const xOk = cfg.lowerIsBetter ? f.x <= pt.x + 1e-9 : f.x >= pt.x - 1e-9;
+        const yOk = f.y >= pt.y - 1e-9;
+        const strict = (cfg.lowerIsBetter ? f.x < pt.x - 1e-9 : f.x > pt.x + 1e-9) || f.y > pt.y + 1e-9;
+        if (xOk && yOk && strict && (!bestDom || f.y > bestDom.y)) bestDom = f;
       }
       if (bestDom) dominatorMap.set(pt.model.id, bestDom);
     }
@@ -686,23 +776,22 @@
       if (val >= 1) return `$${Number(val.toFixed(1))}`;
       return `$${Number(val.toFixed(2))}`;
     }
-    if (fmt === "speed") return `${Math.round(val)}`;
     return `${Math.round(val)}`;
   }
 
   function renderParetoPanel(pareto) {
     const track = getActiveTrack();
     if (!track.isParetoTrack) {
-      el.paretoSection.style.display = "none";
+      el.paretoSection.hidden = true;
       return;
     }
-    el.paretoSection.style.display = "block";
+    el.paretoSection.hidden = false;
 
     const { cfg, valid, frontier, frontierSet, dominatorMap } = pareto;
     const modeButtons = Object.values(PARETO_MODES)
       .map(
         (m) => `
-        <button class="seg-btn ${state.paretoMode === m.key ? "active" : ""}" data-pareto-mode="${esc(m.key)}" type="button">
+        <button class="seg-btn ${state.paretoMode === m.key ? "is-active" : ""}" data-pareto-mode="${esc(m.key)}" type="button">
           ${esc(m.shortLabel)}
         </button>
       `
@@ -712,15 +801,19 @@
     el.paretoSection.innerHTML = `
       <div class="pareto-header">
         <div class="pareto-controls">
-          <div class="segmented" role="group" aria-label="帕累托横轴维度切换">${modeButtons}</div>
-          <div class="segmented" role="group" aria-label="坐标刻度切换">
-            <button class="seg-btn ${state.paretoScale === "log" ? "active" : ""}" data-pareto-scale="log" type="button">对数坐标</button>
-            <button class="seg-btn ${state.paretoScale === "linear" ? "active" : ""}" data-pareto-scale="linear" type="button">线性坐标</button>
+          <div id="pareto-mode-seg" class="segmented" role="group" aria-label="横轴维度">
+            <span class="tab-indicator" aria-hidden="true"></span>
+            ${modeButtons}
+          </div>
+          <div id="pareto-scale-seg" class="segmented" role="group" aria-label="刻度">
+            <span class="tab-indicator" aria-hidden="true"></span>
+            <button class="seg-btn ${state.paretoScale === "log" ? "is-active" : ""}" data-pareto-scale="log" type="button">Log</button>
+            <button class="seg-btn ${state.paretoScale === "linear" ? "is-active" : ""}" data-pareto-scale="linear" type="button">Linear</button>
           </div>
         </div>
         <div class="pareto-meta">
-          <span class="pareto-legend-item"><span class="pareto-line-sample"></span><strong>${frontier.length}</strong> 款帕累托前沿模型</span>
-          <span class="pareto-legend-item"><span class="pareto-dot-sample"></span>其余 ${Math.max(0, valid.length - frontier.length)} 款候选模型</span>
+          <span class="pareto-legend-item"><span class="pareto-line-sample"></span><strong class="mono">${frontier.length}</strong> 前沿</span>
+          <span class="pareto-legend-item"><span class="pareto-dot-sample"></span><span class="mono">${Math.max(0, valid.length - frontier.length)}</span> 候选</span>
         </div>
       </div>
       <div class="pareto-stage" id="pareto-stage">
@@ -728,25 +821,26 @@
         <div class="pareto-overlay" id="pareto-overlay"></div>
         <div class="pareto-tooltip" id="pareto-tooltip" role="tooltip"></div>
       </div>
-      <div class="pareto-foot-note">
-        <span>${esc(cfg.unitNote)} · 拥挤处未展开的名称悬浮图标即可查看，点击任意点打开详情。</span>
-        <span>前沿线随「仅开源 / 厂商 / 同模型仅保留最优」筛选实时重算</span>
-      </div>
     `;
+
+    requestAnimationFrame(() => {
+      syncTabIndicator(document.getElementById("pareto-mode-seg"), true);
+      syncTabIndicator(document.getElementById("pareto-scale-seg"), true);
+    });
 
     el.paretoSection.querySelectorAll("[data-pareto-mode]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const nextMode = btn.getAttribute("data-pareto-mode");
         state.paretoMode = nextMode;
         state.paretoScale = PARETO_MODES[nextMode].defaultScale;
-        renderAll();
+        renderTable();
       });
     });
 
     el.paretoSection.querySelectorAll("[data-pareto-scale]").forEach((btn) => {
       btn.addEventListener("click", () => {
         state.paretoScale = btn.getAttribute("data-pareto-scale");
-        renderAll();
+        renderTable();
       });
     });
 
@@ -756,20 +850,19 @@
     const tooltip = document.getElementById("pareto-tooltip");
 
     if (valid.length === 0) {
-      overlay.innerHTML = `<div class="empty-state" style="padding-top:150px">当前筛选条件下暂无具备有效「${esc(cfg.shortLabel)}」数据的模型，请放宽筛选条件。</div>`;
+      overlay.innerHTML = `<div class="empty-state" style="padding-top:140px">无匹配数据</div>`;
       return;
     }
 
     const rect = stage.getBoundingClientRect();
-    const width = Math.max(320, rect.width || 960);
-    const height = Math.max(280, rect.height || 410);
-    const pad = { top: 26, right: 32, bottom: 48, left: 56 };
+    const width = Math.max(300, rect.width || 960);
+    const height = Math.max(260, rect.height || 410);
+    const pad = { top: 24, right: 28, bottom: 44, left: 50 };
     const plotW = Math.max(120, width - pad.left - pad.right);
     const plotH = Math.max(120, height - pad.top - pad.bottom);
 
     svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
 
-    // Compute domains with crisp breathing room
     const xs = valid.map((p) => p.x);
     const ys = valid.map((p) => p.y);
     const rawMinX = Math.min(...xs);
@@ -798,8 +891,6 @@
     const yTicks = niceLinearTicks(domMinY, domMaxY, 5);
 
     const svgParts = [];
-
-    // Gridlines & ticks
     for (const yv of yTicks) {
       const py = mapY(yv);
       if (py < pad.top - 2 || py > pad.top + plotH + 2) continue;
@@ -810,48 +901,39 @@
       const px = mapX(xv);
       if (px < pad.left - 2 || px > pad.left + plotW + 2) continue;
       svgParts.push(`<line class="pareto-grid-line" x1="${px.toFixed(1)}" y1="${pad.top}" x2="${px.toFixed(1)}" y2="${pad.top + plotH}" />`);
-      svgParts.push(`<text class="pareto-tick-label" x="${px.toFixed(1)}" y="${(pad.top + plotH + 17).toFixed(1)}" text-anchor="middle">${esc(formatAxisTick(xv, cfg.format))}</text>`);
+      svgParts.push(`<text class="pareto-tick-label" x="${px.toFixed(1)}" y="${(pad.top + plotH + 16).toFixed(1)}" text-anchor="middle">${esc(formatAxisTick(xv, cfg.format))}</text>`);
     }
 
-    // Axes lines & titles
     svgParts.push(`<line class="pareto-axis-line" x1="${pad.left}" y1="${pad.top + plotH}" x2="${pad.left + plotW}" y2="${pad.top + plotH}" />`);
     svgParts.push(`<line class="pareto-axis-line" x1="${pad.left}" y1="${pad.top}" x2="${pad.left}" y2="${pad.top + plotH}" />`);
     svgParts.push(`<text class="pareto-axis-title" x="${(pad.left + plotW / 2).toFixed(1)}" y="${height - 10}" text-anchor="middle">${esc(cfg.axisLabel)}</text>`);
-    svgParts.push(`<text class="pareto-axis-title" transform="translate(16 ${(pad.top + plotH / 2).toFixed(1)}) rotate(-90)" text-anchor="middle">智力指数 (AA Index ↑)</text>`);
+    svgParts.push(`<text class="pareto-axis-title" transform="translate(15 ${(pad.top + plotH / 2).toFixed(1)}) rotate(-90)" text-anchor="middle">AA Index ↑</text>`);
 
-    // Pareto frontier shaded envelope + crisp polyline
     if (frontier.length >= 2) {
       const pts = frontier.map((p) => `${mapX(p.x).toFixed(1)},${mapY(p.y).toFixed(1)}`);
       const firstX = mapX(frontier[0].x).toFixed(1);
       const lastX = mapX(frontier[frontier.length - 1].x).toFixed(1);
       const baseY = (pad.top + plotH).toFixed(1);
-      const polyPts = `${firstX},${baseY} ${pts.join(" ")} ${lastX},${baseY}`;
-      svgParts.push(`<polygon class="pareto-envelope" points="${polyPts}" />`);
+      svgParts.push(`<polygon class="pareto-envelope" points="${firstX},${baseY} ${pts.join(" ")} ${lastX},${baseY}" />`);
       svgParts.push(`<polyline class="pareto-frontier-line" points="${pts.join(" ")}" />`);
     }
 
-    // Non-frontier scatter dots (dimmed slightly when paretoOnly is active)
     const dotOpacityAttr = state.paretoOnly ? ' style="opacity:0.18"' : "";
     for (const pt of valid) {
       if (frontierSet.has(pt.model.id)) continue;
       const cx = mapX(pt.x).toFixed(1);
       const cy = mapY(pt.y).toFixed(1);
-      const openCls = pt.model.isOpen ? " is-open" : "";
       svgParts.push(
-        `<circle class="pareto-dot${openCls}" cx="${cx}" cy="${cy}" r="5.5" data-dot-id="${esc(pt.model.id)}"${dotOpacityAttr} />`
+        `<circle class="pareto-dot${pt.model.isOpen ? " is-open" : ""}" cx="${cx}" cy="${cy}" r="5" data-dot-id="${esc(pt.model.id)}"${dotOpacityAttr} />`
       );
     }
-
     svg.innerHTML = svgParts.join("");
 
-    // HTML Overlay: Official Vendor Logo Badges for Pareto Frontier + Collision-Avoided Labels
+    // Collision-avoided official logo nodes & labels
     const placedBoxes = [];
     const collides = (box) =>
-      placedBoxes.some(
-        (b) => !(box.x2 < b.x1 || box.x1 > b.x2 || box.y2 < b.y1 || box.y1 > b.y2)
-      );
+      placedBoxes.some((b) => !(box.x2 < b.x1 || box.x1 > b.x2 || box.y2 < b.y1 || box.y1 > b.y2));
 
-    // Reserve node icon circles first so labels never cover another frontier vendor icon
     const frontierCoords = frontier.map((pt) => {
       const px = mapX(pt.x);
       const py = mapY(pt.y);
@@ -859,49 +941,38 @@
       return { ...pt, px, py };
     });
 
-    const overlayParts = [];
-    // Sort label placement priority: highest intelligence models get first pick of label positions
     const labelOrder = [...frontierCoords].sort((a, b) => b.y - a.y);
     const labelPlacements = new Map();
 
     for (const pt of labelOrder) {
       const shortLbl = pt.model.name.length > 22 ? `${pt.model.name.slice(0, 21)}…` : pt.model.name;
       const scoreTxt = formatColValue(pt.y, { format: "index" });
-      const estW = Math.min(205, shortLbl.length * 6.8 + scoreTxt.length * 6.8 + 18);
-      const estH = 22;
+      const estW = Math.min(200, shortLbl.length * 6.6 + scoreTxt.length * 6.6 + 18);
+      const estH = 21;
 
       const candidates = cfg.lowerIsBetter
         ? [
-            { x: pt.px - estW - 19, y: pt.py - estH / 2 }, // left
-            { x: pt.px - estW - 8, y: pt.py - estH - 19 }, // top-left
-            { x: pt.px - estW / 2, y: pt.py - estH - 19 }, // above
-            { x: pt.px + 19, y: pt.py - estH / 2 }, // right
-            { x: pt.px - estW - 8, y: pt.py + 19 }, // bottom-left
-            { x: pt.px + 8, y: pt.py + 19 }, // bottom-right
-            { x: pt.px - estW / 2, y: pt.py + 19 }, // below
+            { x: pt.px - estW - 18, y: pt.py - estH / 2 },
+            { x: pt.px - estW - 8, y: pt.py - estH - 18 },
+            { x: pt.px - estW / 2, y: pt.py - estH - 18 },
+            { x: pt.px + 18, y: pt.py - estH / 2 },
+            { x: pt.px - estW - 8, y: pt.py + 18 },
+            { x: pt.px + 8, y: pt.py + 18 },
+            { x: pt.px - estW / 2, y: pt.py + 18 },
           ]
         : [
-            { x: pt.px + 19, y: pt.py - estH / 2 }, // right
-            { x: pt.px + 8, y: pt.py - estH - 19 }, // top-right
-            { x: pt.px - estW / 2, y: pt.py - estH - 19 }, // above
-            { x: pt.px - estW - 19, y: pt.py - estH / 2 }, // left
-            { x: pt.px - estW - 8, y: pt.py + 19 }, // bottom-left
-            { x: pt.px + 8, y: pt.py + 19 }, // bottom-right
-            { x: pt.px - estW / 2, y: pt.py + 19 }, // below
+            { x: pt.px + 18, y: pt.py - estH / 2 },
+            { x: pt.px + 8, y: pt.py - estH - 18 },
+            { x: pt.px - estW / 2, y: pt.py - estH - 18 },
+            { x: pt.px - estW - 18, y: pt.py - estH / 2 },
+            { x: pt.px - estW - 8, y: pt.py + 18 },
+            { x: pt.px + 8, y: pt.py + 18 },
+            { x: pt.px - estW / 2, y: pt.py + 18 },
           ];
 
       for (const cand of candidates) {
-        const box = {
-          x1: cand.x - 3,
-          y1: cand.y - 2,
-          x2: cand.x + estW + 3,
-          y2: cand.y + estH + 2,
-        };
-        const inside =
-          box.x1 >= pad.left - 8 &&
-          box.x2 <= width - 6 &&
-          box.y1 >= 4 &&
-          box.y2 <= pad.top + plotH - 2;
+        const box = { x1: cand.x - 3, y1: cand.y - 2, x2: cand.x + estW + 3, y2: cand.y + estH + 2 };
+        const inside = box.x1 >= pad.left - 8 && box.x2 <= width - 6 && box.y1 >= 4 && box.y2 <= pad.top + plotH - 2;
         if (inside && !collides(box)) {
           placedBoxes.push(box);
           labelPlacements.set(pt.model.id, { x: cand.x, y: cand.y, shortLbl, scoreTxt });
@@ -910,6 +981,7 @@
       }
     }
 
+    const overlayParts = [];
     for (const pt of frontierCoords) {
       const v = getVendor(pt.model.vendor);
       const img = v.icon
@@ -917,13 +989,7 @@
         : `<span class="vendor-fallback-text">${esc(v.name.slice(0, 2))}</span>`;
 
       overlayParts.push(`
-        <button
-          class="pareto-node"
-          type="button"
-          style="left:${pt.px.toFixed(1)}px;top:${pt.py.toFixed(1)}px"
-          data-node-id="${esc(pt.model.id)}"
-          aria-label="${esc(pt.model.name)}（帕累托最优）"
-        >${img}</button>
+        <button class="pareto-node" type="button" style="left:${pt.px.toFixed(1)}px;top:${pt.py.toFixed(1)}px" data-node-id="${esc(pt.model.id)}" aria-label="${esc(pt.model.name)}">${img}</button>
       `);
 
       const lp = labelPlacements.get(pt.model.id);
@@ -935,10 +1001,8 @@
         `);
       }
     }
-
     overlay.innerHTML = overlayParts.join("");
 
-    // Interactive Hover Tooltip & Click-to-Drawer for BOTH dots and frontier nodes
     const ptById = new Map(valid.map((p) => [p.model.id, p]));
 
     function showPointTooltip(modelId, px, py) {
@@ -954,31 +1018,30 @@
       const speedVal = getModelParetoVal(m, "outputSpeed");
 
       const statusHtml = isFrontier
-        ? `<strong>★ 帕累托最优前沿</strong> · 当前筛选下同档位无更优替代`
+        ? `<strong>Pareto Frontier</strong>`
         : dom
-          ? `同档位更优参考：<strong>${esc(dom.model.name)}</strong>（智力 ${formatColValue(dom.y, { format: "index" })} / ${formatColValue(dom.x, { format: cfg.format })}）`
-          : `非前沿候选模型`;
+          ? `参考：<strong>${esc(dom.model.name)}</strong> (${formatColValue(dom.y, { format: "index" })} / ${formatColValue(dom.x, { format: cfg.format })})`
+          : "";
 
       tooltip.innerHTML = `
         <div class="pareto-tt-head">
           ${renderVendorIconHtml(m.vendor, "sm")}
           <div>
             <div class="pareto-tt-name">${esc(m.name)}</div>
-            <div class="pareto-tt-vendor">${esc(v.name)} · ${m.isOpen ? "开源权重" : "闭源商业"}</div>
+            <div class="pareto-tt-vendor">${esc(v.name)} · ${esc(m.license)}</div>
           </div>
         </div>
         <div class="pareto-tt-metrics">
-          <div class="pareto-tt-kv"><span class="pareto-tt-k">智力指数</span><span class="pareto-tt-v">${formatColValue(pt.y, { format: "index" })}</span></div>
-          <div class="pareto-tt-kv"><span class="pareto-tt-k">综合价</span><span class="pareto-tt-v">${priceVal != null ? formatColValue(priceVal, { format: "usd" }) : "—"}</span></div>
-          <div class="pareto-tt-kv"><span class="pareto-tt-k">单任务</span><span class="pareto-tt-v">${taskVal != null ? formatColValue(taskVal, { format: "usdTask" }) : "—"}</span></div>
-          <div class="pareto-tt-kv"><span class="pareto-tt-k">速度</span><span class="pareto-tt-v">${speedVal != null ? `${Math.round(speedVal)} t/s` : "—"}</span></div>
+          <div class="pareto-tt-kv"><span class="pareto-tt-k">AA Index</span><span class="pareto-tt-v">${formatColValue(pt.y, { format: "index" })}</span></div>
+          <div class="pareto-tt-kv"><span class="pareto-tt-k">$/1M</span><span class="pareto-tt-v">${priceVal != null ? formatColValue(priceVal, { format: "usd" }) : "—"}</span></div>
+          <div class="pareto-tt-kv"><span class="pareto-tt-k">$/Task</span><span class="pareto-tt-v">${taskVal != null ? formatColValue(taskVal, { format: "usdTask" }) : "—"}</span></div>
+          <div class="pareto-tt-kv"><span class="pareto-tt-k">tok/s</span><span class="pareto-tt-v">${speedVal != null ? Math.round(speedVal) : "—"}</span></div>
         </div>
-        <div class="pareto-tt-status">${statusHtml}</div>
+        ${statusHtml ? `<div class="pareto-tt-status">${statusHtml}</div>` : ""}
       `;
 
-      // Position smartly inside stage bounds
-      const ttW = 265;
-      const ttH = 152;
+      const ttW = 254;
+      const ttH = 142;
       const left = px + 18 + ttW > width ? Math.max(8, px - ttW - 18) : px + 18;
       const top = Math.max(8, Math.min(height - ttH - 8, py - ttH / 2));
       tooltip.style.left = `${left.toFixed(1)}px`;
@@ -1049,7 +1112,6 @@
       return (va - vb) * dir;
     });
 
-    // Deduplicate same model release's reasoning effort tiers (keep strongest under current sort)
     if (track.supportsReleaseDedup && state.dedupRelease) {
       const seenRel = new Set();
       list = list.filter((m) => {
@@ -1060,7 +1122,6 @@
       });
     }
 
-    // Flagship deduplication per vendor
     if (state.flagshipOnly) {
       const seen = new Set();
       list = list.filter((m) => {
@@ -1106,29 +1167,21 @@
     const num = Number(val);
     const fmt = col?.format || "index";
 
-    // Bounded 0-100 absolute scales (AA Intelligence Index, FrontierCode %, HLE %, Omniscience, Agent)
     if (fmt === "pct" || fmt === "index") {
       return Math.max(0, Math.min(100, num));
     }
-
-    // Elo scale (e.g. LMArena / AA-Briefcase): anchored to fixed absolute ceiling (0 .. >=2000)
     if (fmt === "elo") {
       const ceil = Math.max(2000, Math.ceil((globalStats?.max || 1800) / 200) * 200);
       return Math.max(0, Math.min(100, (num / ceil) * 100));
     }
-
-    // Output speed (tokens/s): proportional from 0 to rounded global ceiling
     if (fmt === "speed") {
       const ceil = Math.max(100, Math.ceil((globalStats?.max || 500) / 100) * 100);
       return Math.max(0, Math.min(100, (num / ceil) * 100));
     }
-
-    // Lower-is-better unbounded metrics (price, latency, costPerTask): inverse against fixed track global max
     if (col?.lowerIsBetter) {
       const hi = Math.max(0.01, globalStats?.max || num || 1);
       return Math.max(4, Math.min(100, (1 - num / hi) * 100));
     }
-
     const hi = Math.max(1, globalStats?.max || 100);
     return Math.max(0, Math.min(100, (num / hi) * 100));
   }
@@ -1137,178 +1190,95 @@
      Rendering
      ======================================================================== */
 
-  function updateSearchPlaceholder(track) {
-    if (!el.searchInput || !track?.models?.length) return;
-    const seen = [];
-    for (const m of track.models) {
-      const name = m.releaseName || m.name;
-      if (name && !seen.includes(name)) seen.push(name);
-      if (seen.length === 3) break;
+  function renderPrimaryNav(instant = false) {
+    el.primaryNav.querySelectorAll(".nav-tab").forEach((btn) => {
+      const active = btn.dataset.nav === state.navGroup;
+      btn.classList.toggle("is-active", active);
+      btn.setAttribute("aria-selected", String(active));
+    });
+    syncTabIndicator(el.primaryNav, instant);
+  }
+
+  function renderSubTracks(instant = false) {
+    const groupIds = (NAV_GROUPS[state.navGroup] || []).filter((id) => state.data.tracks[id]);
+    if (groupIds.length <= 1) {
+      el.subtrackSeg.hidden = true;
+      return;
     }
-    el.searchInput.placeholder = seen.length
-      ? `搜索模型或厂商 (如 ${seen.join(", ")})...`
-      : "搜索模型名称或厂商...";
-  }
 
-  function renderAll() {
-    const track = getActiveTrack();
-    const canPareto = supportsPareto(track);
-    el.dedupReleaseWrap.style.display = track.supportsReleaseDedup ? "inline-flex" : "none";
-    el.paretoOnlyWrap.style.display = canPareto ? "inline-flex" : "none";
-    updateSearchPlaceholder(track);
-    renderTrackTabs();
-    renderTrackDesc();
-    renderVendorControls();
-    renderTable(); // renderTable also calls reactive renderSummaryStrip(list, pareto)
-    renderCompareDock();
-  }
-
-  function renderTrackTabs() {
-    const order = state.data.meta.trackOrder || Object.keys(state.data.tracks);
-    el.trackTabs.innerHTML = order
-      .filter((id) => state.data.tracks[id])
+    el.subtrackSeg.hidden = false;
+    const existingIndicator = el.subtrackSeg.querySelector(".tab-indicator");
+    const buttonsHtml = groupIds
       .map((id) => {
         const t = state.data.tracks[id];
-        const active = id === state.trackId ? "active" : "";
-        const displayCnt = t.supportsReleaseDedup
+        const active = id === state.trackId;
+        const cnt = t.supportsReleaseDedup
           ? new Set(t.models.map((m) => m.releaseSlug || m.name)).size
           : t.models.length;
         return `
           <button
-            class="track-tab ${active}"
+            class="seg-btn ${active ? "is-active" : ""}"
             role="tab"
-            aria-selected="${id === state.trackId}"
+            aria-selected="${active}"
             data-track="${esc(id)}"
             type="button"
           >
             <span>${esc(t.shortName)}</span>
-            <span class="track-tab-count">${displayCnt}</span>
+            <span class="seg-count">${cnt}</span>
           </button>
         `;
       })
       .join("");
+
+    el.subtrackSeg.innerHTML = `<span class="tab-indicator" aria-hidden="true"></span>${buttonsHtml}`;
+    if (existingIndicator?.classList.contains("is-ready") && !instant) {
+      const ind = el.subtrackSeg.querySelector(".tab-indicator");
+      ind.style.width = existingIndicator.style.width;
+      ind.style.transform = existingIndicator.style.transform;
+      ind.classList.add("is-ready");
+      void ind.offsetWidth;
+      syncTabIndicator(el.subtrackSeg, false);
+    } else {
+      requestAnimationFrame(() => syncTabIndicator(el.subtrackSeg, instant));
+    }
   }
 
-  function renderSummaryStrip(filteredList, pareto) {
+  function renderInlineTelemetry(viewList) {
     const track = getActiveTrack();
-    const viewList = Array.isArray(filteredList) ? filteredList : track.models;
     const activeCol = track.columns.find((c) => c.key === state.sortKey) || track.columns[0];
-    const isFiltered =
-      state.license !== "all" ||
-      state.vendor !== "all" ||
-      state.search.trim().length > 0 ||
-      state.flagshipOnly ||
-      (supportsPareto(track) && state.paretoOnly);
-
-    const topModel = viewList[0];
-    const topScore = topModel ? (state.sortKey === "votes" ? topModel.votes : topModel.scores?.[activeCol.key]) : null;
-    const topOpen = viewList.find((m) => m.isOpen);
-    const topOpenScore = topOpen ? (state.sortKey === "votes" ? topOpen.votes : topOpen.scores?.[activeCol.key]) : null;
-    const vendorSet = new Set(viewList.map((m) => m.vendor));
-    const openCount = viewList.filter((m) => m.isOpen).length;
-    const sourceMeta = state.data.meta.sources.find((s) => s.id === track.source);
-
-    const topHtml = topModel
-      ? `
-        <div class="summary-value-row">
-          ${renderVendorIconHtml(topModel.vendor, "sm")}
-          <span class="summary-main" title="${esc(topModel.name)}">${esc(topModel.name)}</span>
-          <span class="summary-score">${state.sortKey === "votes" ? formatNumber(topScore) : formatColValue(topScore, activeCol)}</span>
-        </div>
-        <div class="summary-meta">${esc(getVendor(topModel.vendor).name)} · ${topModel.isOpen ? "开源权重" : "闭源商业"}</div>
-      `
-      : `<div class="summary-main">暂无匹配模型</div><div class="summary-meta">请调整上方筛选条件</div>`;
-
-    // Card 2 adapts intelligently when filtering closed-only or Pareto track
-    let card2Label = isFiltered ? "当前视图开源 #1" : "开源权重 #1 最佳";
-    let card2Tag = "Open Weights";
-    let card2Html = "";
-
-    if (state.license === "closed" && pareto && pareto.frontier.length > 0) {
-      card2Label = "当前视图帕累托前沿";
-      card2Tag = pareto.cfg.shortLabel;
-      const cheapestTop = pareto.frontier[Math.min(pareto.frontier.length - 1, Math.floor(pareto.frontier.length / 2))];
-      card2Html = `
-        <div class="summary-value-row">
-          ${renderVendorIconHtml(cheapestTop.model.vendor, "sm")}
-          <span class="summary-main" title="${esc(cheapestTop.model.name)}">${esc(cheapestTop.model.name)}</span>
-          <span class="summary-score">${pareto.frontier.length} 款</span>
-        </div>
-        <div class="summary-meta">前沿代表 · 智力 ${formatColValue(cheapestTop.y, { format: "index" })} / ${formatColValue(cheapestTop.x, { format: pareto.cfg.format })}</div>
-      `;
-    } else if (topOpen) {
-      const openDisplayRank = viewList.indexOf(topOpen) + 1;
-      card2Html = `
-        <div class="summary-value-row">
-          ${renderVendorIconHtml(topOpen.vendor, "sm")}
-          <span class="summary-main" title="${esc(topOpen.name)}">${esc(topOpen.name)}</span>
-          <span class="summary-score">${state.sortKey === "votes" ? formatNumber(topOpenScore) : formatColValue(topOpenScore, activeCol)}</span>
-        </div>
-        <div class="summary-meta">${esc(getVendor(topOpen.vendor).name)} · 当前第 #${openDisplayRank} (${esc(topOpen.license)})</div>
+    const top = viewList[0];
+    if (top) {
+      const topScore = state.sortKey === "votes" ? formatNumber(top.votes) : formatColValue(top.scores?.[activeCol.key], activeCol);
+      el.subnavLeader.innerHTML = `
+        <span class="leader-rank">#1</span>
+        ${renderVendorIconHtml(top.vendor, "sm")}
+        <span class="leader-name" title="${esc(top.name)}">${esc(top.name)}</span>
+        <span class="leader-score">${esc(topScore)}</span>
+        <span class="leader-sep">·</span>
+        <span class="leader-count">${viewList.length} 款</span>
       `;
     } else {
-      card2Html = `
-        <div class="summary-value-row"><span class="summary-main">暂无开源上榜</span></div>
-        <div class="summary-meta">${state.license === "closed" ? "当前已筛选为仅看闭源模型" : "当前筛选下无开源模型"}</div>
-      `;
+      el.subnavLeader.innerHTML = `<span class="leader-count">0 款</span>`;
     }
 
-    const coverageMain = track.supportsReleaseDedup && !isFiltered && state.dedupRelease
-      ? `${viewList.length} 系列 / ${track.models.length} 档位`
-      : `${viewList.length} 款模型`;
-
-    el.summaryStrip.innerHTML = `
-      <div class="summary-cell">
-        <div class="summary-label">
-          <span>${isFiltered ? "当前筛选 #1 领跑" : "当前赛道 #1 领跑"}</span>
-          <span class="mono">${esc(state.sortKey === "votes" ? "盲测票数" : activeCol.label)}</span>
-        </div>
-        ${topHtml}
-      </div>
-
-      <div class="summary-cell">
-        <div class="summary-label">
-          <span>${esc(card2Label)}</span>
-          <span class="mono">${esc(card2Tag)}</span>
-        </div>
-        ${card2Html}
-      </div>
-
-      <div class="summary-cell">
-        <div class="summary-label"><span>${isFiltered ? "当前筛选覆盖" : "评测覆盖"}</span></div>
-        <div class="summary-value-row">
-          <span class="summary-main mono">${esc(coverageMain)}</span>
-          <span class="summary-score" style="color:var(--text-secondary)">${vendorSet.size} 厂商</span>
-        </div>
-        <div class="summary-meta">开源 ${openCount} 款 · 闭源 ${viewList.length - openCount} 款</div>
-      </div>
-
-      <div class="summary-cell">
-        <div class="summary-label">
-          <span>权威数据源</span>
-          <span class="mono">${esc(track.publishDate || "实时")}</span>
-        </div>
-        <div class="summary-value-row">
-          <span class="summary-main">${esc(sourceMeta?.name || track.source)}</span>
-        </div>
-        <div class="summary-meta">同步于 ${esc(formatDateTimeLocal(state.data.meta.generatedAt))}</div>
-      </div>
-    `;
+    const src = state.data.meta.sources.find((s) => s.id === track.source);
+    if (src && el.subnavSource) {
+      el.subnavSource.href = src.url;
+      el.subnavSource.textContent = `${src.name} ↗`;
+    }
   }
 
-  function renderTrackDesc() {
+  function renderAll(instant = false) {
     const track = getActiveTrack();
-    const src = state.data.meta.sources.find((s) => s.id === track.source);
-    el.trackDescBar.innerHTML = `
-      <span>${esc(track.description)}</span>
-      ${
-        src
-          ? `<a class="track-source-link" href="${esc(src.url)}" target="_blank" rel="noopener">
-               查看 ${esc(src.name)} 原始榜单 ↗
-             </a>`
-          : ""
-      }
-    `;
+    const canPareto = supportsPareto(track);
+    el.dedupReleaseWrap.hidden = !track.supportsReleaseDedup;
+    el.paretoOnlyWrap.hidden = !canPareto;
+    renderPrimaryNav(instant);
+    renderSubTracks(instant);
+    renderVendorControls();
+    renderTable();
+    renderCompareDock();
+    requestAnimationFrame(() => syncTabIndicator(el.licenseSeg, instant));
   }
 
   function renderVendorControls() {
@@ -1330,14 +1300,10 @@
         bestRankPerVendor.set(m.vendor, m.rank);
       }
     }
-    for (const [vid, set] of seenPerVendor.entries()) {
-      counts.set(vid, set.size);
-    }
+    for (const [vid, set] of seenPerVendor.entries()) counts.set(vid, set.size);
 
     const sortedVendors = [...counts.entries()].sort((a, b) => {
-      const bestA = bestRankPerVendor.get(a[0]) ?? 9999;
-      const bestB = bestRankPerVendor.get(b[0]) ?? 9999;
-      return bestA - bestB;
+      return (bestRankPerVendor.get(a[0]) ?? 9999) - (bestRankPerVendor.get(b[0]) ?? 9999);
     });
 
     if (state.vendor !== "all" && !counts.has(state.vendor)) {
@@ -1349,22 +1315,20 @@
       sortedVendors
         .map(([vid, cnt]) => {
           const v = getVendor(vid);
-          const label = v.nameZh && v.nameZh !== v.name ? `${v.name} · ${v.nameZh}` : v.name;
-          return `<option value="${esc(vid)}" ${state.vendor === vid ? "selected" : ""}>${esc(label)} (${cnt})</option>`;
+          return `<option value="${esc(vid)}" ${state.vendor === vid ? "selected" : ""}>${esc(v.name)} (${cnt})</option>`;
         })
         .join("");
 
-    // Render EVERY vendor present in the current fetched leaderboard dynamically (no hardcoded limit)
     el.vendorRibbon.classList.toggle("is-expanded", state.vendorRibbonExpanded);
     const toggleBtn =
       sortedVendors.length > 10
-        ? `<button class="vendor-chip vendor-chip-toggle" data-toggle-vendors="1" type="button" title="${state.vendorRibbonExpanded ? "收起为单行横向滚动" : "换行展开查看当前榜单全部厂商"}">
-             ${state.vendorRibbonExpanded ? "收起" : `展开全部 (${sortedVendors.length})`}
+        ? `<button class="vendor-chip vendor-chip-toggle" data-toggle-vendors="1" type="button">
+             ${state.vendorRibbonExpanded ? "收起" : `+${sortedVendors.length}`}
            </button>`
         : "";
 
     el.vendorRibbon.innerHTML =
-      `<button class="vendor-chip ${state.vendor === "all" ? "active" : ""}" data-vendor="all" type="button">全部厂商 <span class="mono" style="opacity:.6;font-size:.74rem">${sortedVendors.length}</span></button>` +
+      `<button class="vendor-chip ${state.vendor === "all" ? "is-active" : ""}" data-vendor="all" type="button">全部 <span class="vendor-chip-cnt">${sortedVendors.length}</span></button>` +
       toggleBtn +
       sortedVendors
         .map(([vid, cnt]) => {
@@ -1373,10 +1337,10 @@
             ? `<img src="${esc(v.icon)}" alt="${esc(v.name)}" data-mono="${v.mono ? "true" : "false"}" loading="lazy" />`
             : "";
           return `
-            <button class="vendor-chip ${state.vendor === vid ? "active" : ""}" data-vendor="${esc(vid)}" type="button">
+            <button class="vendor-chip ${state.vendor === vid ? "is-active" : ""}" data-vendor="${esc(vid)}" type="button">
               ${img}
               <span>${esc(v.name)}</span>
-              <span class="mono" style="opacity:.6;font-size:.74rem">${cnt}</span>
+              <span class="vendor-chip-cnt">${cnt}</span>
             </button>
           `;
         })
@@ -1404,7 +1368,7 @@
     if (state.flagshipOnly) activeCount++;
     if (track.supportsReleaseDedup && !state.dedupRelease) activeCount++;
     el.mobileFilterBadge.textContent = String(activeCount);
-    el.mobileFilterBadge.style.display = activeCount > 0 ? "inline-flex" : "none";
+    el.mobileFilterBadge.hidden = activeCount === 0;
   }
 
   function renderTable() {
@@ -1418,7 +1382,7 @@
     if (track.isParetoTrack && pareto) {
       renderParetoPanel(pareto);
     } else {
-      el.paretoSection.style.display = "none";
+      el.paretoSection.hidden = true;
     }
 
     const list =
@@ -1426,13 +1390,9 @@
         ? baseList.filter((m) => pareto.frontierSet.has(m.id))
         : baseList;
 
-    // Keep displayRank map synced so detail drawer shows the exact rank from the table
     state.displayRankMap = new Map(list.map((m, idx) => [m.id, idx + 1]));
+    renderInlineTelemetry(list);
 
-    // Update top 4 KPI cards reactively to match current filter & sort
-    renderSummaryStrip(list, pareto);
-
-    // Compute tier highlight thresholds against the FULL track (never inflated when filtering to 1 vendor)
     const globalStats = computeColumnStats(track, getGlobalTierBaseline(track));
     const hasVotes = track.models.some((m) => m.votes != null);
     const cols = track.columns;
@@ -1443,24 +1403,23 @@
     };
 
     const headCells = [
-      `<th class="col-check" title="勾选最多 4 款模型进行雷达对比">对比</th>`,
-      `<th class="col-rank">排名</th>`,
-      `<th class="col-model">模型 &amp; 官方厂商</th>`,
+      `<th class="col-check" title="勾选最多 4 款对比"></th>`,
+      `<th class="col-rank">#</th>`,
+      `<th class="col-model">Model</th>`,
     ];
 
     cols.forEach((col, idx) => {
       const sortedCls = state.sortKey === col.key ? "sorted" : "";
-      const dirHint = col.lowerIsBetter ? "（越低越优，点击排序）" : "（越高越优，点击排序）";
-      const titleTip = col.tooltip ? `${col.tooltip}${dirHint}` : dirHint.slice(1, -1);
+      const tip = col.tooltip || col.label;
       if (idx === 0) {
         headCells.push(`
-          <th class="col-primary-score sortable ${sortedCls}" data-sort="${esc(col.key)}" title="${esc(titleTip)}">
+          <th class="col-primary-score sortable ${sortedCls}" data-sort="${esc(col.key)}" title="${esc(tip)}">
             <span class="th-inner">${esc(col.label)} ${arrow(col.key)}</span>
           </th>
         `);
       } else {
         headCells.push(`
-          <th class="th-right sortable ${sortedCls}" data-sort="${esc(col.key)}" title="${esc(titleTip)}">
+          <th class="th-right sortable ${sortedCls}" data-sort="${esc(col.key)}" title="${esc(tip)}">
             <span class="th-inner">${esc(col.label)} ${arrow(col.key)}</span>
           </th>
         `);
@@ -1471,7 +1430,7 @@
       const sortedCls = state.sortKey === "votes" ? "sorted" : "";
       headCells.push(`
         <th class="th-right sortable ${sortedCls}" data-sort="votes">
-          <span class="th-inner">盲测票数 ${arrow("votes")}</span>
+          <span class="th-inner">Votes ${arrow("votes")}</span>
         </th>
       `);
     }
@@ -1481,12 +1440,10 @@
     if (list.length === 0) {
       el.tableBody.innerHTML = `
         <tr>
-          <td colspan="${cols.length + (hasVotes ? 4 : 3)}" class="empty-state">
-            没有符合当前筛选条件的模型，试试清空搜索词或切换厂商筛选。
-          </td>
+          <td colspan="${cols.length + (hasVotes ? 4 : 3)}" class="empty-state">无匹配模型</td>
         </tr>
       `;
-      el.tableFooter.innerHTML = `<span>共匹配 0 款模型</span>`;
+      el.tableFooter.innerHTML = `<span>0 / 0</span>`;
       return;
     }
 
@@ -1502,7 +1459,6 @@
         const v = getVendor(m.vendor);
         const isCompared = state.compareIds.includes(m.id);
         const isParetoOpt = Boolean(pareto && pareto.frontierSet.has(m.id));
-
         const pVal = m.scores?.[primaryCol.key];
         const pct = computeAbsoluteBarPercent(pVal, primaryCol, pGlobal);
 
@@ -1541,7 +1497,7 @@
                 class="compare-checkbox"
                 data-compare-id="${esc(m.id)}"
                 ${isCompared ? "checked" : ""}
-                aria-label="选择 ${esc(m.name)} 加入对比"
+                aria-label="对比 ${esc(m.name)}"
               />
             </td>
             <td class="col-rank">
@@ -1554,8 +1510,8 @@
                   <span class="model-name" title="${esc(m.name)}">${esc(m.name)}</span>
                   <span class="model-sub">
                     <span>${esc(v.name)}</span>
-                    <span class="lic-tag ${m.isOpen ? "open" : "prop"}">${m.isOpen ? "开源" : "闭源"}</span>
-                    ${isParetoOpt ? `<span class="pareto-badge" title="当前筛选条件下位于帕累托最优前沿">帕累托最优</span>` : ""}
+                    <span class="lic-tag ${m.isOpen ? "open" : "prop"}">${m.isOpen ? "Open" : "Prop"}</span>
+                    ${isParetoOpt ? `<span class="pareto-badge">Pareto</span>` : ""}
                     ${m.contextLength ? `<span class="mono">${formatContext(m.contextLength)}</span>` : ""}
                   </span>
                 </div>
@@ -1565,7 +1521,7 @@
               <div class="primary-score-wrap">
                 <div class="primary-score-top">
                   <span class="score-main">${formatColValue(pVal, primaryCol)}</span>
-                  ${m.ci != null ? `<span class="score-ci" title="95% 置信区间">±${m.ci}</span>` : ""}
+                  ${m.ci != null ? `<span class="score-ci">±${m.ci}</span>` : ""}
                 </div>
                 <div class="score-bar-track">
                   <div class="score-bar-fill" style="width:${pct.toFixed(1)}%"></div>
@@ -1581,35 +1537,29 @@
 
     const remaining = list.length - slice.length;
     el.tableFooter.innerHTML = `
-      <span>当前显示 <strong>${slice.length}</strong> / ${list.length} 款模型${track.supportsReleaseDedup && state.dedupRelease ? "（已开启「同模型仅保留最优」，取消勾选可展开同一模型的全部推理深度）" : ""} · 点击任意行查看多维档案</span>
+      <span class="mono">${slice.length} / ${list.length}</span>
       ${
         remaining > 0
-          ? `<div style="display:flex;gap:8px;">
-               <button id="btn-load-more" class="btn-ghost" type="button">展开更多 (+${Math.min(PAGE_STEP, remaining)})</button>
-               <button id="btn-load-all" class="btn-ghost" type="button">显示全部 (${list.length})</button>
+          ? `<div class="table-footer-actions">
+               <button id="btn-load-more" class="btn btn-ghost btn-xs" type="button">+${Math.min(PAGE_STEP, remaining)}</button>
+               <button id="btn-load-all" class="btn btn-ghost btn-xs" type="button">全部</button>
              </div>`
           : ""
       }
     `;
 
-    const btnMore = document.getElementById("btn-load-more");
-    const btnAll = document.getElementById("btn-load-all");
-    if (btnMore) {
-      btnMore.addEventListener("click", () => {
-        state.visibleCount += PAGE_STEP;
-        renderTable();
-      });
-    }
-    if (btnAll) {
-      btnAll.addEventListener("click", () => {
-        state.visibleCount = list.length;
-        renderTable();
-      });
-    }
+    document.getElementById("btn-load-more")?.addEventListener("click", () => {
+      state.visibleCount += PAGE_STEP;
+      renderTable();
+    });
+    document.getElementById("btn-load-all")?.addEventListener("click", () => {
+      state.visibleCount = list.length;
+      renderTable();
+    });
   }
 
   /* ========================================================================
-     Model Detail Drawer (with Effort Tiers & Cross-Track Lookup)
+     Model Detail Drawer
      ======================================================================== */
 
   function computeTrackRankMap(track, dedupOn = false) {
@@ -1643,8 +1593,7 @@
 
   function formatCanonicalRank(model, rankMap) {
     const r = rankMap.get(model.id);
-    if (r != null) return `#${r}`;
-    return `全档位 #${model.rank}`;
+    return r != null ? `#${r}` : `#${model.rank}`;
   }
 
   function openModelDrawer(modelId) {
@@ -1660,29 +1609,15 @@
     const trackRankMap = computeTrackRankMap(track, dedupOn);
     const canonicalRank = trackRankMap.get(model.id);
     const shownRank = canonicalRank != null ? canonicalRank : model.rank;
-    const viewRank = state.displayRankMap?.get(model.id);
-    const isFiltered =
-      Boolean(state.search.trim()) ||
-      state.license !== "all" ||
-      state.vendor !== "all" ||
-      state.flagshipOnly ||
-      (state.paretoOnly && supportsPareto(track));
-
-    let rankSub = "";
-    if (isFiltered && viewRank != null && viewRank !== shownRank) {
-      rankSub = `<span style="font-size:.73rem;color:var(--text-muted);font-weight:500"> (筛选内 #${viewRank})</span>`;
-    } else if (dedupOn && canonicalRank != null && canonicalRank !== model.rank) {
-      rankSub = `<span style="font-size:.73rem;color:var(--text-muted);font-weight:500"> (全档位 #${model.rank})</span>`;
-    }
 
     el.drawerTitleGroup.innerHTML = `
       ${renderVendorIconHtml(model.vendor, "lg")}
-      <div>
+      <div style="min-width:0">
         <h2 class="drawer-title">${esc(model.name)}</h2>
         <div class="drawer-subtitle">
-          <span>${esc(v.name)}${v.nameZh && v.nameZh !== v.name ? ` · ${esc(v.nameZh)}` : ""}</span>
+          <span>${esc(v.name)}</span>
           <span class="lic-tag ${model.isOpen ? "open" : "prop"}">${esc(model.license)}</span>
-          ${model.isReasoning ? `<span class="lic-tag" style="background:var(--accent-soft);color:var(--accent)">推理模型</span>` : ""}
+          ${model.isReasoning ? `<span class="pareto-badge">Reasoning</span>` : ""}
         </div>
       </div>
     `;
@@ -1695,39 +1630,38 @@
     const kpiHtml = `
       <div class="drawer-kpi-grid">
         <div class="drawer-kpi">
-          <div class="drawer-kpi-label">${esc(track.shortName)} 排名</div>
-          <div class="drawer-kpi-val">#${shownRank}${rankSub}</div>
+          <div class="drawer-kpi-label">${esc(track.shortName)}</div>
+          <div class="drawer-kpi-val">#${shownRank}</div>
         </div>
         <div class="drawer-kpi">
           <div class="drawer-kpi-label">${esc(primaryCol.label)}</div>
-          <div class="drawer-kpi-val">${formatColValue(model.score, primaryCol)}${model.ci != null ? `<span style="font-size:.75rem;color:var(--text-muted);font-weight:500"> ±${model.ci}</span>` : ""}</div>
+          <div class="drawer-kpi-val">${formatColValue(model.score, primaryCol)}${model.ci != null ? `<span style="font-size:11px;color:var(--ink-muted);font-weight:500"> ±${model.ci}</span>` : ""}</div>
         </div>
         <div class="drawer-kpi">
-          <div class="drawer-kpi-label">${model.outputSpeed != null ? "输出速度" : model.votes != null ? "盲测票数" : "上下文"}</div>
-          <div class="drawer-kpi-val">${model.outputSpeed != null ? `${Math.round(model.outputSpeed)} t/s` : model.votes != null ? formatNumber(model.votes) : formatContext(model.contextLength)}</div>
+          <div class="drawer-kpi-label">${model.outputSpeed != null ? "tok/s" : model.votes != null ? "Votes" : "Context"}</div>
+          <div class="drawer-kpi-val">${model.outputSpeed != null ? Math.round(model.outputSpeed) : model.votes != null ? formatNumber(model.votes) : formatContext(model.contextLength)}</div>
         </div>
       </div>
       ${
         model.contextLength || model.pricing || model.costPerTask != null
-          ? `<div class="drawer-kpi-grid" style="grid-template-columns:repeat(3,minmax(0,1fr));margin-top:-10px;">
+          ? `<div class="drawer-kpi-grid" style="margin-top:-10px;">
                <div class="drawer-kpi">
-                 <div class="drawer-kpi-label">上下文窗口</div>
+                 <div class="drawer-kpi-label">Context</div>
                  <div class="drawer-kpi-val">${formatContext(model.contextLength)}</div>
                </div>
                <div class="drawer-kpi">
-                 <div class="drawer-kpi-label">API 价 (入/出 /1M)</div>
-                 <div class="drawer-kpi-val" style="font-size:.86rem">${esc(priceStr)}</div>
+                 <div class="drawer-kpi-label">In / Out $/1M</div>
+                 <div class="drawer-kpi-val" style="font-size:12.5px">${esc(priceStr)}</div>
                </div>
                <div class="drawer-kpi">
-                 <div class="drawer-kpi-label">${model.costPerTask != null ? "单任务成本" : "首字延迟"}</div>
-                 <div class="drawer-kpi-val" style="font-size:.9rem">${model.costPerTask != null ? `$${Number(model.costPerTask).toFixed(2)}` : model.ttft != null ? `${Number(model.ttft).toFixed(2)}s` : "—"}</div>
+                 <div class="drawer-kpi-label">${model.costPerTask != null ? "$/Task" : "TTFT"}</div>
+                 <div class="drawer-kpi-val" style="font-size:13px">${model.costPerTask != null ? `$${Number(model.costPerTask).toFixed(2)}` : model.ttft != null ? `${Number(model.ttft).toFixed(2)}s` : "—"}</div>
                </div>
              </div>`
           : ""
       }
     `;
 
-    // Dimension breakdown bars (absolute scale)
     const barsHtml = track.columns
       .map((col) => {
         const val = model.scores?.[col.key];
@@ -1735,8 +1669,8 @@
         return `
           <div class="dim-bar-row">
             <div class="dim-bar-head">
-              <span>${esc(col.label)}${col.lowerIsBetter ? ` <span style="color:var(--text-muted);font-size:.75rem">(越低越优)</span>` : ""}</span>
-              <span class="mono">${val != null ? formatColValue(val, col) : "暂无评测"}</span>
+              <span>${esc(col.label)}</span>
+              <span class="mono">${val != null ? formatColValue(val, col) : "—"}</span>
             </div>
             <div class="dim-bar-track">
               <div class="dim-bar-fill" style="width:${pct.toFixed(1)}%"></div>
@@ -1746,24 +1680,23 @@
       })
       .join("");
 
-    // Sibling reasoning effort tiers of the same release (for AA tracks)
     let siblingsHtml = "";
     if (track.supportsReleaseDedup && model.releaseSlug) {
       const siblings = track.models.filter((x) => x.releaseSlug === model.releaseSlug);
       if (siblings.length > 1) {
         siblingsHtml = `
           <div>
-            <h3 class="drawer-section-title">同系列不同思考档位对比 (${siblings.length} 档)</h3>
+            <h3 class="drawer-section-title">档位 (${siblings.length})</h3>
             <div class="cross-track-list">
               ${siblings
                 .map(
                   (sb) => `
-                  <div class="cross-track-item" data-open-sibling="${esc(sb.id)}" style="${sb.id === model.id ? "border-color:var(--accent);background:var(--accent-soft)" : ""}">
+                  <div class="cross-track-item ${sb.id === model.id ? "is-current" : ""}" data-open-sibling="${esc(sb.id)}">
                     <span>${esc(sb.name)}</span>
                     <span class="mono">
                       <strong>${formatColValue(sb.score, primaryCol)}</strong>
                       ${sb.outputSpeed != null ? ` · ${Math.round(sb.outputSpeed)} t/s` : ""}
-                      ${sb.costPerTask != null ? ` · $${Number(sb.costPerTask).toFixed(2)}/任务` : ""}
+                      ${sb.costPerTask != null ? ` · $${Number(sb.costPerTask).toFixed(2)}` : ""}
                     </span>
                   </div>
                 `
@@ -1775,26 +1708,23 @@
       }
     }
 
-    // Cross-track appearances
     const normTarget = (model.releaseName || model.name).toLowerCase().replace(/[^a-z0-9]+/g, "");
     const exactTarget = model.name.toLowerCase().replace(/[^a-z0-9]+/g, "");
     const crossMatches = [];
     for (const [tid, t] of Object.entries(state.data.tracks)) {
-      if (tid === track.id) continue;
+      if (tid === track.id || tid === "aa_pareto") continue;
       const found =
         t.models.find((x) => x.id === model.id) ||
         t.models.find((x) => x.name.toLowerCase().replace(/[^a-z0-9]+/g, "") === exactTarget) ||
         t.models.find((x) => (x.releaseName || x.name).toLowerCase().replace(/[^a-z0-9]+/g, "") === normTarget);
-      if (found) {
-        crossMatches.push({ track: t, model: found });
-      }
+      if (found) crossMatches.push({ track: t, model: found });
     }
 
     const crossHtml =
       crossMatches.length > 0
         ? `
           <div>
-            <h3 class="drawer-section-title">跨赛道排名表现</h3>
+            <h3 class="drawer-section-title">跨榜表现</h3>
             <div class="cross-track-list">
               ${crossMatches
                 .map(
@@ -1814,7 +1744,7 @@
     el.drawerBody.innerHTML = `
       ${kpiHtml}
       <div>
-        <h3 class="drawer-section-title">当前赛道多维指标分布</h3>
+        <h3 class="drawer-section-title">指标</h3>
         <div class="dim-bar-list">${barsHtml}</div>
       </div>
       ${siblingsHtml}
@@ -1824,7 +1754,6 @@
     el.drawerBody.querySelectorAll("[data-open-sibling]").forEach((node) => {
       node.addEventListener("click", () => openModelDrawer(node.getAttribute("data-open-sibling")));
     });
-
     el.drawerBody.querySelectorAll("[data-jump-track]").forEach((node) => {
       node.addEventListener("click", () => {
         const targetTrack = node.getAttribute("data-jump-track");
@@ -1835,8 +1764,8 @@
 
     const isCompared = state.compareIds.includes(model.id);
     el.drawerFooter.innerHTML = `
-      <button id="drawer-toggle-compare" class="${isCompared ? "btn-ghost" : "btn-primary"}" type="button">
-        ${isCompared ? "移出多维对比" : "加入多维雷达对比"}
+      <button id="drawer-toggle-compare" class="btn ${isCompared ? "btn-secondary" : "btn-primary"}" type="button">
+        ${isCompared ? "移出对比" : "加入对比"}
       </button>
     `;
 
@@ -1858,7 +1787,7 @@
   }
 
   /* ========================================================================
-     Multi-Model Comparison Dock & Radar Chart Modal
+     Multi-Model Compare Dock & Radar Modal
      ======================================================================== */
 
   function toggleCompare(modelId) {
@@ -1867,7 +1796,7 @@
       state.compareIds.splice(idx, 1);
     } else {
       if (state.compareIds.length >= 4) {
-        showToast("最多同时对比 4 款模型");
+        showToast("最多对比 4 款", "error");
         return;
       }
       state.compareIds.push(modelId);
@@ -1897,14 +1826,14 @@
           <span class="dock-chip">
             ${img}
             <span>${esc(m.name)}</span>
-            <button type="button" data-remove-compare="${esc(m.id)}" aria-label="移除 ${esc(m.name)}">×</button>
+            <button type="button" data-remove-compare="${esc(m.id)}" aria-label="移除">×</button>
           </span>
         `;
       })
       .join("");
 
     el.btnOpenCompare.disabled = models.length < 2;
-    el.btnOpenCompare.textContent = models.length < 2 ? "再选 1 款即可对比" : `对比这 ${models.length} 款模型`;
+    el.btnOpenCompare.textContent = models.length < 2 ? "再选 1 款" : `对比 (${models.length})`;
     el.compareDock.classList.add("visible");
   }
 
@@ -1914,7 +1843,7 @@
       .map((id) => track.models.find((m) => m.id === id))
       .filter(Boolean);
     if (models.length < 2) {
-      showToast("请至少勾选 2 款模型进行多维对比");
+      showToast("请至少选 2 款模型", "info");
       return;
     }
 
@@ -1922,7 +1851,6 @@
     const dedupOn = Boolean(track.supportsReleaseDedup && state.dedupRelease);
     const trackRankMap = computeTrackRankMap(track, dedupOn);
     const cols = track.columns;
-    // Plot capability dimensions (non-price) on radar if >= 3, else all columns
     const radarCols = cols.filter((c) => !c.lowerIsBetter && c.format !== "speed");
     const effectiveRadarCols = radarCols.length >= 3 ? radarCols.slice(0, 7) : cols.slice(0, 7);
     const canRadar = effectiveRadarCols.length >= 3;
@@ -1975,7 +1903,7 @@
           <table class="compare-table">
             <thead>
               <tr>
-                <th>评测维度</th>
+                <th>Metric</th>
                 ${models
                   .map(
                     (m, i) => `
@@ -1992,11 +1920,11 @@
             </thead>
             <tbody>
               <tr>
-                <td>赛道排名</td>
+                <td>Rank</td>
                 ${models.map((m) => `<td class="mono">${esc(formatCanonicalRank(m, trackRankMap))}</td>`).join("")}
               </tr>
               <tr>
-                <td>协议类型</td>
+                <td>License</td>
                 ${models.map((m) => `<td>${esc(m.license)}</td>`).join("")}
               </tr>
               ${tableRows}
@@ -2006,21 +1934,29 @@
       </div>
     `;
 
-    el.compareModal.classList.add("open");
+    el.compareModal.hidden = false;
 
     if (canRadar) {
       state.activeRadarArgs = [effectiveRadarCols, models, stats];
-      drawRadarChart(document.getElementById("radar-canvas"), effectiveRadarCols, models, stats);
+      requestAnimationFrame(() => {
+        const canvas = document.getElementById("radar-canvas");
+        if (canvas) drawRadarChart(canvas, effectiveRadarCols, models, stats);
+      });
     } else {
       state.activeRadarArgs = null;
     }
   }
 
+  function closeCompareModal() {
+    el.compareModal.hidden = true;
+    state.activeRadarArgs = null;
+  }
+
   function drawRadarChart(canvas, cols, models, stats) {
     const dpr = window.devicePixelRatio || 1;
     const wrap = canvas.parentElement;
-    const availW = wrap ? wrap.getBoundingClientRect().width : 320;
-    const size = Math.round(Math.max(240, Math.min(340, availW || 320)));
+    const availW = wrap ? wrap.getBoundingClientRect().width - 20 : 326;
+    const size = Math.round(Math.max(250, Math.min(326, availW || 326)));
     canvas.style.width = `${size}px`;
     canvas.style.height = `${size}px`;
     canvas.width = size * dpr;
@@ -2029,13 +1965,13 @@
     ctx.scale(dpr, dpr);
 
     const isDark = document.documentElement.getAttribute("data-theme") === "dark";
-    const gridColor = isDark ? "rgba(255,255,255,0.14)" : "rgba(20,21,23,0.11)";
-    const labelColor = isDark ? "#a1a7b5" : "#4b5563";
-    const ringTextColor = isDark ? "rgba(161,167,181,0.55)" : "rgba(88,93,104,0.55)";
+    const gridColor = isDark ? "rgba(248,250,252,0.12)" : "rgba(15,23,42,0.1)";
+    const labelColor = isDark ? "#94a3b8" : "#475569";
+    const ringTextColor = isDark ? "rgba(148,163,184,0.55)" : "rgba(71,85,105,0.55)";
 
     const cx = size / 2;
     const cy = size / 2;
-    const r = Math.round(size * 0.31);
+    const r = Math.round(size * 0.275);
     const n = cols.length;
 
     for (let ring = 1; ring <= 4; ring++) {
@@ -2053,33 +1989,36 @@
       ctx.lineWidth = 1;
       ctx.stroke();
 
-      // Subtle absolute scale tick labels (25 / 50 / 75 / 100) along top axis
-      ctx.font = '500 9px "JetBrains Mono", monospace';
+      ctx.font = "500 9px ui-monospace, SFMono-Regular, Menlo, monospace";
       ctx.fillStyle = ringTextColor;
       ctx.textAlign = "left";
       ctx.textBaseline = "middle";
       ctx.fillText(String(ring * 25), cx + 4, cy - rr + 1);
     }
 
-    ctx.font = '500 11px "Inter", "Noto Sans SC", sans-serif';
+    ctx.font = '500 10.5px -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif';
     ctx.fillStyle = labelColor;
-    ctx.textAlign = "center";
     ctx.textBaseline = "middle";
 
     for (let i = 0; i < n; i++) {
       const ang = (Math.PI * 2 * i) / n - Math.PI / 2;
+      const cos = Math.cos(ang);
+      const sin = Math.sin(ang);
       ctx.beginPath();
       ctx.moveTo(cx, cy);
-      ctx.lineTo(cx + Math.cos(ang) * r, cy + Math.sin(ang) * r);
+      ctx.lineTo(cx + cos * r, cy + sin * r);
       ctx.strokeStyle = gridColor;
       ctx.stroke();
 
-      const lx = cx + Math.cos(ang) * (r + 24);
-      const ly = cy + Math.sin(ang) * (r + 18);
-      ctx.fillText(cols[i].label, lx, ly);
+      const label = cols[i].label;
+      const halfW = ctx.measureText(label).width / 2;
+      let lx = cx + cos * (r + 22);
+      const ly = cy + sin * (r + 17);
+      ctx.textAlign = "center";
+      lx = Math.max(halfW + 6, Math.min(size - halfW - 6, lx));
+      ctx.fillText(label, lx, ly);
     }
 
-    // Plot using true absolute scale (computeAbsoluteBarPercent / 100) matching table & drawer
     models.forEach((m, mi) => {
       const color = COMPARE_COLORS[mi % COMPARE_COLORS.length];
       ctx.beginPath();
@@ -2103,30 +2042,25 @@
   }
 
   /* ========================================================================
-     Sources & Auto-Sync Info Modal
+     Sources Modal (Concise Telemetry)
      ======================================================================== */
 
   function openSourcesModal() {
     if (!state.data) return;
     const meta = state.data.meta;
-    const hash = meta.contentHash ? meta.contentHash.slice(0, 10) : "—";
+    const hash = meta.contentHash ? meta.contentHash.slice(0, 8) : "—";
     const edgeApi = getConfiguredEdgeApi();
 
     el.sourcesModalBody.innerHTML = `
       <div class="source-list">
         <div class="source-card">
           <div class="source-card-head">
-            <span class="source-card-title">SWR (Stale-While-Revalidate) 刷新机制</span>
-            <span class="mono" style="font-size:.8rem;color:var(--accent)">${esc(state.swrSource || "SWR")}</span>
+            <span class="source-card-title">SWR 同步</span>
+            <span class="source-card-meta">${esc(state.swrSource || "Cache")} · ${esc(hash)}</span>
           </div>
-          <p>
-            <strong>前端秒开 + 后台保鲜</strong>：打开页面先从本地 SWR 缓存毫秒级渲染，随后后台静默向 CDN / 边缘节点比对数据指纹（<code>${esc(hash)}</code>），切回标签页或网络恢复时也会自动按需校验，有新榜才静默更新。<br/>
-            <strong>后端变更探测</strong>：GitHub Actions 每小时轻量探测上游变动，仅在真实分数或模型列表发生变化时自动发布新快照（无变化零构建）。另已内置 <code>worker/swr-worker.js</code> 支持一键部署 Cloudflare Edge SWR 节点。
-          </p>
+          <p class="source-card-desc">更新于 ${esc(formatDateTimeLocal(meta.generatedAt))}${edgeApi ? ` · ${esc(edgeApi)}` : ""}</p>
           <div class="source-card-links">
-            <span>最新数据时间：<strong>${esc(formatDateTimeLocal(meta.generatedAt))}</strong></span>
-            ${edgeApi ? `<span>已挂载边缘节点：<code>${esc(edgeApi)}</code></span>` : ""}
-            <a href="${REPO_URL}/actions" target="_blank" rel="noopener">查看探测与部署日志 ↗</a>
+            <a href="${REPO_URL}/actions" target="_blank" rel="noopener">Actions 日志 ↗</a>
           </div>
         </div>
 
@@ -2136,44 +2070,38 @@
             <div class="source-card">
               <div class="source-card-head">
                 <span class="source-card-title">${esc(s.name)}</span>
-                <span class="mono" style="font-size:.78rem;color:var(--text-muted)">权威公开源</span>
+                <span class="source-card-meta">${esc(s.publishDate || Object.values(s.publishDates || {})[0] || "")}</span>
               </div>
-              <p>${esc(s.description)}</p>
+              <p class="source-card-desc">${esc(s.description)}</p>
               <div class="source-card-links">
-                <a href="${esc(s.url)}" target="_blank" rel="noopener">官方榜单 ↗</a>
-                <a href="${esc(s.datasetUrl)}" target="_blank" rel="noopener">评测方法 / 原始数据集 ↗</a>
+                <a href="${esc(s.url)}" target="_blank" rel="noopener">官网 ↗</a>
+                <a href="${esc(s.datasetUrl)}" target="_blank" rel="noopener">数据集 ↗</a>
               </div>
             </div>
           `
           )
           .join("")}
-
-        <div class="source-card">
-          <div class="source-card-head">
-            <span class="source-card-title">官方厂商图标来源</span>
-            <span class="mono" style="font-size:.78rem;color:var(--text-muted)">0 自绘图标</span>
-          </div>
-          <p>
-            所有厂商图标 100% 源自官方公开图标资产（<code>@lobehub/icons-static-svg</code>、<code>Simple Icons</code> 与 Artificial Analysis 官方厂商 Logo 库），绝不手绘伪造。
-          </p>
-        </div>
       </div>
     `;
-    el.sourcesModal.classList.add("open");
+    el.sourcesModal.hidden = false;
+  }
+
+  function closeSourcesModal() {
+    el.sourcesModal.hidden = true;
   }
 
   /* ========================================================================
-     Desktop-Layout High-DPI Image Export Controller (Leaderboard / Pareto / Radar)
+     High-DPI Desktop Image Export Controller
      ======================================================================== */
 
   const exportState = {
-    type: "table", // table | pareto | combined | compare
+    type: "table",
     trackId: "aa_intelligence",
     limit: 20,
-    scope: "current", // current | full
+    scope: "current",
     paretoMode: "priceBlended",
     paretoScale: "log",
-    theme: "current", // current | light | dark
+    theme: "current",
     lastCanvas: null,
     lastFilename: "ModelRank.png",
     previewUrl: null,
@@ -2228,7 +2156,6 @@
         return true;
       });
     } else if (useCurrentFilters) {
-      // Even when exporting another track with "current" scope, honor license & vendor filters if applicable
       list = list.filter((m) => {
         if (state.license === "open" && !m.isOpen) return false;
         if (state.license === "closed" && m.isOpen) return false;
@@ -2282,24 +2209,22 @@
     const tags = [];
     const activeCol = track.columns.find((c) => c.key === sortKey) || track.columns[0];
     tags.push({
-      text: `排序：${sortKey === "votes" ? "盲测票数" : activeCol.label} ${sortDir === "desc" ? "↓" : "↑"}`,
+      text: `${sortKey === "votes" ? "Votes" : activeCol.label} ${sortDir === "desc" ? "↓" : "↑"}`,
       accent: true,
     });
     if (limit != null) {
-      tags.push({ text: `展示 Top ${Math.min(limit, totalMatched)} / 共 ${totalMatched} 款` });
+      tags.push({ text: `Top ${Math.min(limit, totalMatched)} / ${totalMatched}` });
     }
-    if (dedupOn) tags.push({ text: "同模型仅保留最优" });
+    if (dedupOn) tags.push({ text: "去重" });
     if (useCurrentFilters) {
-      if (state.license === "open") tags.push({ text: "仅开源模型" });
-      else if (state.license === "closed") tags.push({ text: "仅闭源模型" });
-      if (state.vendor !== "all") tags.push({ text: `厂商：${getVendor(state.vendor).name}` });
-      if (state.flagshipOnly) tags.push({ text: "仅看各厂商最强" });
-      if (isParetoOnly) tags.push({ text: "仅看帕累托最优" });
+      if (state.license === "open") tags.push({ text: "Open" });
+      else if (state.license === "closed") tags.push({ text: "Proprietary" });
+      if (state.vendor !== "all") tags.push({ text: getVendor(state.vendor).name });
+      if (state.flagshipOnly) tags.push({ text: "各厂最强" });
+      if (isParetoOnly) tags.push({ text: "Pareto" });
       if (state.search.trim() && track.id === state.trackId) {
-        tags.push({ text: `搜索：${state.search.trim()}` });
+        tags.push({ text: state.search.trim() });
       }
-    } else {
-      tags.push({ text: "全赛道完整榜" });
     }
     return tags;
   }
@@ -2312,12 +2237,12 @@
 
   async function buildCompareExportCanvas(themeChoice = "current") {
     const exporter = window.ModelRankExporter;
-    if (!exporter) throw new Error("导出模块尚未就绪");
+    if (!exporter) throw new Error("导出模块未就绪");
     const track = getActiveTrack();
     const models = state.compareIds
       .map((id) => track.models.find((m) => m.id === id))
       .filter(Boolean);
-    if (models.length < 2) throw new Error("请至少勾选 2 款模型进行多维对比");
+    if (models.length < 2) throw new Error("请至少选 2 款模型");
 
     const stats = computeColumnStats(track);
     const dedupOn = Boolean(track.supportsReleaseDedup && state.dedupRelease);
@@ -2335,24 +2260,21 @@
       displayRankMap: trackRankMap,
       isDark: resolveExportIsDark(themeChoice),
       headerInfo: {
-        title: `AI模型多维度能力对比 · ${track.shortName}`,
+        title: `AI模型多维对比 · ${track.shortName}`,
         sourceName: srcMeta?.name || track.source,
         syncedAt: formatDateTimeLocal(state.data.meta.generatedAt),
-        tags: [
-          { text: `对比 ${models.length} 款模型`, accent: true },
-          { text: "雷达图绝对刻度 (0–100)" },
-        ],
+        tags: [{ text: `${models.length} Models`, accent: true }],
       },
       helpers: getExporterHelpers(),
     });
 
-    const filename = `ModelRank_雷达对比_${sanitizeFilenamePart(track.shortName)}_${formatFileStamp()}.png`;
+    const filename = `ModelRank_Compare_${sanitizeFilenamePart(track.shortName)}_${formatFileStamp()}.png`;
     return { canvas, filename };
   }
 
   async function buildCurrentExportCanvas() {
     const exporter = window.ModelRankExporter;
-    if (!exporter) throw new Error("导出模块尚未就绪");
+    if (!exporter) throw new Error("导出模块未就绪");
 
     if (exportState.type === "compare") {
       return await buildCompareExportCanvas(exportState.theme);
@@ -2360,7 +2282,6 @@
 
     const isDark = resolveExportIsDark(exportState.theme);
     const useCurrent = exportState.scope === "current";
-
     const track =
       exportState.type === "pareto" || exportState.type === "combined"
         ? resolveParetoTrackForExport(exportState.trackId)
@@ -2378,8 +2299,8 @@
 
     const titleMap = {
       table: `AI模型排行榜 · ${track.name}`,
-      pareto: `AI模型帕累托性价比前沿`,
-      combined: `AI模型帕累托性价比与排行榜`,
+      pareto: `AI模型排行榜 · Pareto Frontier`,
+      combined: `AI模型排行榜 · Pareto Frontier`,
     };
 
     const tags = buildExportTags(track, {
@@ -2394,7 +2315,7 @@
     if (exportState.type === "pareto" || exportState.type === "combined") {
       const cfg = PARETO_MODES[paretoMode] || PARETO_MODES.priceBlended;
       tags.splice(1, 0, {
-        text: `横轴：${cfg.shortLabel} (${exportState.paretoScale === "log" ? "对数" : "线性"})`,
+        text: `${cfg.shortLabel} (${exportState.paretoScale === "log" ? "Log" : "Linear"})`,
         accent: false,
       });
     }
@@ -2422,15 +2343,12 @@
 
     const suffix =
       exportState.type === "pareto"
-        ? `帕累托_${sanitizeFilenamePart((PARETO_MODES[paretoMode] || PARETO_MODES.priceBlended).shortLabel)}`
+        ? `Pareto_${sanitizeFilenamePart((PARETO_MODES[paretoMode] || PARETO_MODES.priceBlended).shortLabel)}`
         : exportState.type === "combined"
-          ? `帕累托全景_Top${sliced.length}`
+          ? `Pareto_Top${sliced.length}`
           : `${sanitizeFilenamePart(track.shortName)}_Top${sliced.length}`;
 
-    return {
-      canvas,
-      filename: `ModelRank_${suffix}_${formatFileStamp()}.png`,
-    };
+    return { canvas, filename: `ModelRank_${suffix}_${formatFileStamp()}.png` };
   }
 
   function syncExportFormVisibility() {
@@ -2440,19 +2358,18 @@
     if (cmpBtn) {
       cmpBtn.disabled = !canCompare;
       if (el.exportCompareHint) {
-        el.exportCompareHint.textContent = canCompare
-          ? `已选 ${state.compareIds.length} 款模型，可直接导出`
-          : "需先勾选 ≥2 款模型";
+        el.exportCompareHint.textContent = canCompare ? `已选 ${state.compareIds.length} 款` : "≥2 款";
       }
     }
 
     el.exportTypeGrid?.querySelectorAll(".export-type-card").forEach((btn) => {
-      btn.classList.toggle("active", btn.getAttribute("data-export-type") === t);
+      btn.classList.toggle("is-selected", btn.getAttribute("data-export-type") === t);
     });
 
     el.exportThemeSeg?.querySelectorAll(".seg-btn").forEach((btn) => {
-      btn.classList.toggle("active", btn.getAttribute("data-export-theme") === exportState.theme);
+      btn.classList.toggle("is-active", btn.getAttribute("data-export-theme") === exportState.theme);
     });
+    syncTabIndicator(el.exportThemeSeg);
 
     const isCompare = t === "compare";
     const showTrack = t === "table";
@@ -2474,12 +2391,12 @@
   }
 
   async function refreshExportPreview() {
-    if (!state.data || !el.exportModal?.classList.contains("open")) return;
+    if (!state.data || el.exportModal.hidden) return;
     const token = ++exportState.renderToken;
     el.exportPreviewLoading.style.display = "block";
-    el.exportPreviewLoading.textContent = "正在生成预览...";
+    el.exportPreviewLoading.textContent = "生成中…";
     el.exportPreviewImg.style.display = "none";
-    el.exportPreviewMeta.textContent = "渲染中...";
+    el.exportPreviewMeta.textContent = "…";
     el.btnExportDownload.disabled = true;
     el.btnExportCopy.disabled = true;
 
@@ -2490,9 +2407,7 @@
       const blob = await window.ModelRankExporter.canvasToBlob(canvas);
       if (token !== exportState.renderToken) return;
 
-      if (exportState.previewUrl) {
-        URL.revokeObjectURL(exportState.previewUrl);
-      }
+      if (exportState.previewUrl) URL.revokeObjectURL(exportState.previewUrl);
       exportState.previewUrl = URL.createObjectURL(blob);
       exportState.lastCanvas = canvas;
       exportState.lastFilename = filename;
@@ -2501,13 +2416,13 @@
       el.exportPreviewImg.style.display = "block";
       el.exportPreviewLoading.style.display = "none";
       const kb = Math.round(blob.size / 1024);
-      el.exportPreviewMeta.textContent = `${canvas.width} × ${canvas.height} px · ${kb} KB PNG`;
+      el.exportPreviewMeta.textContent = `${canvas.width}×${canvas.height} · ${kb} KB`;
       el.btnExportDownload.disabled = false;
       el.btnExportCopy.disabled = false;
     } catch (err) {
       if (token !== exportState.renderToken) return;
-      el.exportPreviewLoading.textContent = `预览生成失败：${err.message}`;
-      el.exportPreviewMeta.textContent = "渲染异常";
+      el.exportPreviewLoading.textContent = `生成失败：${err.message}`;
+      el.exportPreviewMeta.textContent = "Error";
     }
   }
 
@@ -2518,7 +2433,7 @@
       .filter((id) => state.data.tracks[id])
       .map((id) => {
         const t = state.data.tracks[id];
-        return `<option value="${esc(id)}">${esc(t.name)} (${t.shortName})</option>`;
+        return `<option value="${esc(id)}">${esc(t.name)}</option>`;
       })
       .join("");
 
@@ -2530,13 +2445,14 @@
     exportState.type = presetType || (active.isParetoTrack ? "combined" : "table");
     el.exportTrackSelect.value = exportState.trackId;
 
+    el.exportModal.hidden = false;
     syncExportFormVisibility();
-    el.exportModal.classList.add("open");
+    requestAnimationFrame(() => syncTabIndicator(el.exportThemeSeg, true));
     refreshExportPreview();
   }
 
   function closeExportModal() {
-    el.exportModal?.classList.remove("open");
+    el.exportModal.hidden = true;
     exportState.renderToken++;
     if (exportState.previewUrl) {
       URL.revokeObjectURL(exportState.previewUrl);
@@ -2546,28 +2462,22 @@
 
   async function handleDirectCompareExport() {
     if (!state.data || state.compareIds.length < 2) {
-      showToast("请先勾选至少 2 款模型进行对比");
+      showToast("请至少选 2 款模型", "info");
       return;
     }
     const btn = el.btnExportCompare;
-    const origText = btn?.querySelector("span")?.textContent || "导出对比图";
-    if (btn) {
-      btn.disabled = true;
-      const sp = btn.querySelector("span");
-      if (sp) sp.textContent = "生成中...";
-    }
+    const sp = btn?.querySelector("span");
+    if (btn) btn.disabled = true;
+    if (sp) sp.textContent = "…";
     try {
       const { canvas, filename } = await buildCompareExportCanvas("current");
       await window.ModelRankExporter.downloadCanvas(canvas, filename);
-      showToast(`已导出对比图：${filename}`);
+      showToast("已导出对比图", "success");
     } catch (err) {
-      showToast(`导出失败：${err.message}`);
+      showToast(`导出失败：${err.message}`, "error");
     } finally {
-      if (btn) {
-        btn.disabled = false;
-        const sp = btn.querySelector("span");
-        if (sp) sp.textContent = origText;
-      }
+      if (btn) btn.disabled = false;
+      if (sp) sp.textContent = "导出";
     }
   }
 
@@ -2578,73 +2488,100 @@
   function switchTrack(trackId) {
     if (!state.data?.tracks?.[trackId]) return;
     state.trackId = trackId;
+    state.navGroup = getNavGroupForTrack(trackId);
+    state.lastTrackByGroup[state.navGroup] = trackId;
     const primary = state.data.tracks[trackId].columns[0];
     state.sortKey = primary.key;
     state.sortDir = primary.lowerIsBetter ? "asc" : "desc";
     state.visibleCount = PAGE_STEP;
     state.compareIds = [];
     history.replaceState(null, "", `#${trackId}`);
-    renderAll();
+    renderAll(false);
     updateSyncStatus();
   }
 
+  function switchNavGroup(group) {
+    if (!NAV_GROUPS[group] || !state.data) return;
+    const preferred = state.lastTrackByGroup[group];
+    const target = state.data.tracks[preferred] ? preferred : NAV_GROUPS[group].find((id) => state.data.tracks[id]);
+    if (target) switchTrack(target);
+  }
+
   function bindEvents() {
-    if (el.themeSwitcher) {
-      el.themeSwitcher.addEventListener("click", (e) => {
-        const btn = e.target.closest(".theme-btn[data-theme-mode]");
-        if (!btn) return;
-        const mode = btn.getAttribute("data-theme-mode");
-        applyThemeMode(mode, true);
-        if (el.exportModal?.classList.contains("open") && exportState.theme === "current") {
-          refreshExportPreview();
-        }
-      });
-    }
+    // 3-state single icon theme toggle
+    el.themeToggleBtn?.addEventListener("click", () => {
+      const next = THEME_MODES[(THEME_MODES.indexOf(currentThemeMode) + 1) % THEME_MODES.length];
+      applyThemeMode(next, true);
+      showToast(THEME_LABELS[next], "info");
+      if (!el.exportModal.hidden && exportState.theme === "current") {
+        refreshExportPreview();
+      }
+    });
 
     el.btnExport?.addEventListener("click", () => openExportModal());
-    el.btnRefresh.addEventListener("click", () => revalidateSwr({ force: true, silent: false }));
-    el.btnSources.addEventListener("click", openSourcesModal);
+    el.btnRefresh?.addEventListener("click", () => revalidateSwr({ force: true, silent: false }));
+    el.btnSources?.addEventListener("click", openSourcesModal);
 
-    el.trackTabs.addEventListener("click", (e) => {
+    // Primary 3-pill nav
+    el.primaryNav?.addEventListener("click", (e) => {
+      const btn = e.target.closest(".nav-tab[data-nav]");
+      if (!btn) return;
+      switchNavGroup(btn.dataset.nav);
+    });
+
+    // Sub-track sliding pill strip
+    el.subtrackSeg?.addEventListener("click", (e) => {
       const btn = e.target.closest("[data-track]");
       if (!btn) return;
       switchTrack(btn.getAttribute("data-track"));
     });
 
-    el.searchInput.addEventListener("input", () => {
+    // Search
+    el.searchInput?.addEventListener("input", () => {
       state.search = el.searchInput.value;
-      el.searchClear.classList.toggle("visible", state.search.length > 0);
+      el.searchClear.hidden = state.search.length === 0;
       state.visibleCount = PAGE_STEP;
       renderTable();
     });
 
-    el.searchClear.addEventListener("click", () => {
+    el.searchClear?.addEventListener("click", () => {
       state.search = "";
       el.searchInput.value = "";
-      el.searchClear.classList.remove("visible");
+      el.searchClear.hidden = true;
       renderTable();
       el.searchInput.focus();
     });
 
-    document.querySelectorAll(".seg-btn[data-license]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        document.querySelectorAll(".seg-btn[data-license]").forEach((b) => b.classList.remove("active"));
-        btn.classList.add("active");
-        state.license = btn.getAttribute("data-license");
-        state.visibleCount = PAGE_STEP;
-        renderVendorControls();
-        renderTable();
-      });
+    // Mobile filter drawer toggle
+    el.btnMobileFilter?.addEventListener("click", () => {
+      const open = el.toolbar.classList.toggle("filters-open");
+      el.btnMobileFilter.setAttribute("aria-expanded", String(open));
+      if (open) {
+        requestAnimationFrame(() => syncTabIndicator(el.licenseSeg, true));
+      }
     });
 
-    el.vendorSelect.addEventListener("change", () => {
+    // License segmented control
+    el.licenseSeg?.addEventListener("click", (e) => {
+      const btn = e.target.closest(".seg-btn[data-license]");
+      if (!btn) return;
+      el.licenseSeg.querySelectorAll(".seg-btn").forEach((b) => b.classList.remove("is-active"));
+      btn.classList.add("is-active");
+      syncTabIndicator(el.licenseSeg);
+      state.license = btn.getAttribute("data-license");
+      state.visibleCount = PAGE_STEP;
+      renderVendorControls();
+      renderTable();
+    });
+
+    el.vendorSelect?.addEventListener("change", () => {
       state.vendor = el.vendorSelect.value;
       state.visibleCount = PAGE_STEP;
       renderVendorControls();
       renderTable();
     });
 
-    el.vendorRibbon.addEventListener("click", (e) => {
+    el.vendorRibbon?.addEventListener("click", (e) => {
       const toggle = e.target.closest("[data-toggle-vendors]");
       if (toggle) {
         state.vendorRibbonExpanded = !state.vendorRibbonExpanded;
@@ -2659,45 +2596,30 @@
       renderTable();
     });
 
-    el.paretoOnly.addEventListener("change", () => {
+    el.paretoOnly?.addEventListener("change", () => {
       state.paretoOnly = el.paretoOnly.checked;
-      el.paretoOnlyWrap.classList.toggle("active", state.paretoOnly);
+      el.paretoOnlyWrap.classList.toggle("is-active", state.paretoOnly);
       state.visibleCount = PAGE_STEP;
       renderTable();
     });
 
-    el.dedupRelease.addEventListener("change", () => {
+    el.dedupRelease?.addEventListener("change", () => {
       state.dedupRelease = el.dedupRelease.checked;
-      el.dedupReleaseWrap.classList.toggle("active", state.dedupRelease);
+      el.dedupReleaseWrap.classList.toggle("is-active", state.dedupRelease);
       state.visibleCount = PAGE_STEP;
       renderVendorControls();
       renderTable();
     });
 
-    el.flagshipOnly.addEventListener("change", () => {
+    el.flagshipOnly?.addEventListener("change", () => {
       state.flagshipOnly = el.flagshipOnly.checked;
-      el.flagshipWrap.classList.toggle("active", state.flagshipOnly);
+      el.flagshipWrap.classList.toggle("is-active", state.flagshipOnly);
       state.visibleCount = PAGE_STEP;
       renderTable();
     });
 
-    let resizeTimer = null;
-    window.addEventListener("resize", () => {
-      if (!state.data) return;
-      const needPareto = getActiveTrack().isParetoTrack;
-      const needRadar = el.compareModal.classList.contains("open") && state.activeRadarArgs;
-      if (!needPareto && !needRadar) return;
-      clearTimeout(resizeTimer);
-      resizeTimer = setTimeout(() => {
-        if (needPareto) renderTable();
-        if (needRadar) {
-          const canvas = document.getElementById("radar-canvas");
-          if (canvas) drawRadarChart(canvas, ...state.activeRadarArgs);
-        }
-      }, 120);
-    });
-
-    el.tableHead.addEventListener("click", (e) => {
+    // Table sorting & row clicks
+    el.tableHead?.addEventListener("click", (e) => {
       const th = e.target.closest("th.sortable");
       if (!th) return;
       const key = th.getAttribute("data-sort");
@@ -2711,7 +2633,7 @@
       renderTable();
     });
 
-    el.tableBody.addEventListener("click", (e) => {
+    el.tableBody?.addEventListener("click", (e) => {
       const cb = e.target.closest(".compare-checkbox");
       if (cb) {
         e.stopPropagation();
@@ -2723,32 +2645,28 @@
       openModelDrawer(tr.getAttribute("data-model-id"));
     });
 
-    el.drawerClose.addEventListener("click", closeDrawer);
-    el.drawerBackdrop.addEventListener("click", closeDrawer);
+    el.drawerClose?.addEventListener("click", closeDrawer);
+    el.drawerBackdrop?.addEventListener("click", closeDrawer);
 
-    el.compareDockChips.addEventListener("click", (e) => {
+    // Compare dock & modal
+    el.compareDockChips?.addEventListener("click", (e) => {
       const rm = e.target.closest("[data-remove-compare]");
       if (!rm) return;
       toggleCompare(rm.getAttribute("data-remove-compare"));
     });
-    el.btnClearCompare.addEventListener("click", () => {
+    el.btnClearCompare?.addEventListener("click", () => {
       state.compareIds = [];
       renderTable();
       renderCompareDock();
     });
-    el.btnOpenCompare.addEventListener("click", openCompareModal);
+    el.btnOpenCompare?.addEventListener("click", openCompareModal);
     el.btnExportCompare?.addEventListener("click", handleDirectCompareExport);
-
-    const closeCompareModal = () => {
-      el.compareModal.classList.remove("open");
-      state.activeRadarArgs = null;
-    };
-    el.compareModalClose.addEventListener("click", closeCompareModal);
-    el.compareModal.addEventListener("click", (e) => {
+    el.compareModalClose?.addEventListener("click", closeCompareModal);
+    el.compareModal?.addEventListener("click", (e) => {
       if (e.target === el.compareModal) closeCompareModal();
     });
 
-    // Export Modal Events
+    // Export modal
     el.exportModalClose?.addEventListener("click", closeExportModal);
     el.exportModal?.addEventListener("click", (e) => {
       if (e.target === el.exportModal) closeExportModal();
@@ -2766,29 +2684,24 @@
       exportState.trackId = el.exportTrackSelect.value;
       refreshExportPreview();
     });
-
     el.exportLimitSelect?.addEventListener("change", () => {
       exportState.limit = Number(el.exportLimitSelect.value) || 20;
       refreshExportPreview();
     });
-
     el.exportScopeSelect?.addEventListener("change", () => {
       exportState.scope = el.exportScopeSelect.value;
       refreshExportPreview();
     });
-
     el.exportParetoMode?.addEventListener("change", () => {
       exportState.paretoMode = el.exportParetoMode.value;
       exportState.paretoScale = PARETO_MODES[exportState.paretoMode]?.defaultScale || "log";
       if (el.exportParetoScale) el.exportParetoScale.value = exportState.paretoScale;
       refreshExportPreview();
     });
-
     el.exportParetoScale?.addEventListener("change", () => {
       exportState.paretoScale = el.exportParetoScale.value;
       refreshExportPreview();
     });
-
     el.exportThemeSeg?.addEventListener("click", (e) => {
       const btn = e.target.closest(".seg-btn[data-export-theme]");
       if (!btn) return;
@@ -2801,9 +2714,9 @@
       try {
         const canvas = exportState.lastCanvas || (await buildCurrentExportCanvas()).canvas;
         await window.ModelRankExporter.downloadCanvas(canvas, exportState.lastFilename);
-        showToast(`已导出图片：${exportState.lastFilename}`);
+        showToast("已保存 PNG", "success");
       } catch (err) {
-        showToast(`导出失败：${err.message}`);
+        showToast(`导出失败：${err.message}`, "error");
       }
     });
 
@@ -2811,57 +2724,55 @@
       try {
         const canvas = exportState.lastCanvas || (await buildCurrentExportCanvas()).canvas;
         const res = await window.ModelRankExporter.copyCanvasToClipboard(canvas);
-        if (res.ok) {
-          showToast("已将高清图片复制到剪贴板，可直接粘贴发送");
-        } else {
-          showToast(res.reason || "复制失败，请点击下载高清 PNG");
-        }
+        showToast(res.ok ? "已复制图片" : res.reason || "复制失败", res.ok ? "success" : "error");
       } catch (err) {
-        showToast(`复制失败：${err.message}`);
+        showToast(`复制失败：${err.message}`, "error");
       }
     });
 
-    el.sourcesModalClose.addEventListener("click", () => el.sourcesModal.classList.remove("open"));
-    el.sourcesModal.addEventListener("click", (e) => {
-      if (e.target === el.sourcesModal) el.sourcesModal.classList.remove("open");
+    // Sources modal
+    el.sourcesModalClose?.addEventListener("click", closeSourcesModal);
+    el.sourcesModal?.addEventListener("click", (e) => {
+      if (e.target === el.sourcesModal) closeSourcesModal();
     });
 
-    el.btnThemeMobile?.addEventListener("click", () => {
-      const order = ["auto", "light", "dark"];
-      const next = order[(order.indexOf(currentThemeMode) + 1) % order.length];
-      applyThemeMode(next, true);
-      if (el.exportModal?.classList.contains("open") && exportState.theme === "current") {
-        refreshExportPreview();
-      }
-      const names = { auto: "外观：自动跟随系统", light: "外观：浅色模式", dark: "外观：深色模式" };
-      showToast(names[next]);
+    // Resize sync for sliding indicators + Pareto + Radar
+    let resizeTimer = null;
+    window.addEventListener("resize", () => {
+      syncAllVisibleIndicators(true);
+      if (!state.data) return;
+      const needPareto = getActiveTrack().isParetoTrack;
+      const needRadar = !el.compareModal.hidden && state.activeRadarArgs;
+      if (!needPareto && !needRadar) return;
+      clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(() => {
+        if (needPareto) renderTable();
+        if (needRadar) {
+          const canvas = document.getElementById("radar-canvas");
+          if (canvas) drawRadarChart(canvas, ...state.activeRadarArgs);
+        }
+      }, 120);
     });
 
-    el.btnMobileFilter?.addEventListener("click", () => {
-      if (!el.toolbar) return;
-      const open = el.toolbar.classList.toggle("filters-open");
-      el.btnMobileFilter.setAttribute("aria-expanded", String(open));
-    });
-
-    // Native Android WebView hardware Back button handler
+    // Android hardware Back button hook
     window.ModelRankHandleBack = () => {
-      if (el.exportModal?.classList.contains("open")) {
+      if (!el.exportModal.hidden) {
         closeExportModal();
         return true;
       }
-      if (el.compareModal?.classList.contains("open")) {
+      if (!el.compareModal.hidden) {
         closeCompareModal();
         return true;
       }
-      if (el.sourcesModal?.classList.contains("open")) {
-        el.sourcesModal.classList.remove("open");
+      if (!el.sourcesModal.hidden) {
+        closeSourcesModal();
         return true;
       }
-      if (el.detailDrawer?.classList.contains("open")) {
+      if (el.detailDrawer.classList.contains("open")) {
         closeDrawer();
         return true;
       }
-      if (el.toolbar?.classList.contains("filters-open")) {
+      if (el.toolbar.classList.contains("filters-open")) {
         el.toolbar.classList.remove("filters-open");
         el.btnMobileFilter?.setAttribute("aria-expanded", "false");
         return true;
@@ -2874,7 +2785,7 @@
         closeDrawer();
         closeCompareModal();
         closeExportModal();
-        el.sourcesModal.classList.remove("open");
+        closeSourcesModal();
       }
     });
 
@@ -2885,7 +2796,6 @@
       }
     });
 
-    // SWR Focus & Network Reconnect Revalidation
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState === "visible") {
         revalidateSwr({ force: false, silent: true });
@@ -2900,29 +2810,21 @@
   async function boot() {
     initTheme();
     bindEvents();
+    requestAnimationFrame(() => syncAllVisibleIndicators(true));
 
-    // Register lightweight PWA Service Worker on HTTPS / localhost
     if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost")) {
       navigator.serviceWorker.register("./sw.js").catch(() => {});
     }
 
-    // 1. Stale: Paint immediately from localStorage SWR cache if available
     const cached = readSwrCache();
     if (cached) {
       applyPayload(cached);
     }
 
-    // 2. While-Revalidate: Silently check latest CDN/Edge snapshot right away
     await revalidateSwr({ force: false, silent: Boolean(cached) });
 
     if (!state.data) {
-      el.tableBody.innerHTML = `
-        <tr>
-          <td colspan="12" class="empty-state">
-            加载排行榜数据失败，请点击右上角「刷新排行」重试。
-          </td>
-        </tr>
-      `;
+      el.tableBody.innerHTML = `<tr><td colspan="12" class="empty-state">加载失败，请点击右上角刷新</td></tr>`;
     }
 
     state.statusTimer = setInterval(updateSyncStatus, 60_000);
