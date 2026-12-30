@@ -1,6 +1,7 @@
 import React from "react";
 import { motion } from "motion/react";
-import { TAPS, TRANSITIONS } from "../lib/motion";
+import NumberFlow, { NumberFlowGroup } from "@number-flow/react";
+import { SPRINGS, TAPS, TRANSITIONS } from "../lib/motion";
 import {
   PAGE_STEP,
   computeAbsoluteBarPercent,
@@ -34,10 +35,21 @@ export function LeaderboardTable({
   const slice = models.slice(0, visibleCount);
   const remaining = models.length - slice.length;
   const pGlobal = primaryCol ? globalStats[primaryCol.key] : null;
+  // Enable FLIP layout reordering when visible rows are <= 60 for locked 120fps
+  const enableRowFlip = slice.length <= 60;
 
   const renderArrow = (key) => {
     if (sortKey !== key) return <span className="sort-arrow">⇅</span>;
-    return <span className="sort-arrow">{sortDir === "desc" ? "↓" : "↑"}</span>;
+    return (
+      <motion.span
+        className="sort-arrow is-active-arrow"
+        animate={{ rotate: sortDir === "desc" ? 0 : 180 }}
+        transition={SPRINGS.pop}
+        aria-hidden="true"
+      >
+        ↓
+      </motion.span>
+    );
   };
 
   return (
@@ -45,7 +57,7 @@ export function LeaderboardTable({
       <div className="table-scroll">
         <motion.div
           key={track.id}
-          initial={{ opacity: 0, x: trackDirection * 14 }}
+          initial={trackDirection === 0 ? { opacity: 0.65 } : { opacity: 0, x: trackDirection * 16 }}
           animate={{ opacity: 1, x: 0 }}
           transition={TRANSITIONS.view}
           style={{ willChange: "transform, opacity" }}
@@ -104,8 +116,10 @@ export function LeaderboardTable({
                   const scaleVal = Math.max(0, Math.min(1, pct / 100));
 
                   return (
-                    <tr
+                    <motion.tr
                       key={m.id}
+                      layout={enableRowFlip ? "position" : false}
+                      transition={SPRINGS.row}
                       data-model-id={m.id}
                       className={isCompared ? "is-compared" : undefined}
                       onClick={() => onOpenDrawer(m.id)}
@@ -169,48 +183,50 @@ export function LeaderboardTable({
                         </div>
                       </td>
 
-                    {cols.slice(1).map((col) => {
-                      const val = m.scores?.[col.key];
-                      const isSortedCol = sortKey === col.key;
-                      if (val == null) {
+                      {cols.slice(1).map((col) => {
+                        const val = m.scores?.[col.key];
+                        const isSortedCol = sortKey === col.key;
+                        if (val == null) {
+                          return (
+                            <td key={col.key} className={`td-score${isSortedCol ? " sorted-col" : ""}`}>
+                              <span className="dim-pill tier-empty">—</span>
+                            </td>
+                          );
+                        }
+                        const cStat = globalStats[col.key];
+                        let tier = "";
+                        if (cStat) {
+                          if (col.lowerIsBetter) {
+                            if (val <= cStat.top5) tier = "tier-top";
+                            else if (val <= cStat.top15) tier = "tier-high";
+                          } else {
+                            if (val >= cStat.top5) tier = "tier-top";
+                            else if (val >= cStat.top15) tier = "tier-high";
+                          }
+                        }
                         return (
                           <td key={col.key} className={`td-score${isSortedCol ? " sorted-col" : ""}`}>
-                            <span className="dim-pill tier-empty">—</span>
+                            <span className={`dim-pill ${tier}`}>{formatColValue(val, col)}</span>
                           </td>
                         );
-                      }
-                      const cStat = globalStats[col.key];
-                      let tier = "";
-                      if (cStat) {
-                        if (col.lowerIsBetter) {
-                          if (val <= cStat.top5) tier = "tier-top";
-                          else if (val <= cStat.top15) tier = "tier-high";
-                        } else {
-                          if (val >= cStat.top5) tier = "tier-top";
-                          else if (val >= cStat.top15) tier = "tier-high";
-                        }
-                      }
-                      return (
-                        <td key={col.key} className={`td-score${isSortedCol ? " sorted-col" : ""}`}>
-                          <span className={`dim-pill ${tier}`}>{formatColValue(val, col)}</span>
-                        </td>
-                      );
-                    })}
+                      })}
 
-                    {hasVotes && <td className="td-votes">{formatNumber(m.votes)}</td>}
-                  </tr>
-                );
-              })
-            )}
-          </tbody>
+                      {hasVotes && <td className="td-votes">{formatNumber(m.votes)}</td>}
+                    </motion.tr>
+                  );
+                })
+              )}
+            </tbody>
           </table>
         </motion.div>
       </div>
 
       <div id="table-footer" className="table-footer">
-        <span className="mono">
-          {slice.length} / {models.length}
-        </span>
+        <NumberFlowGroup>
+          <span className="mono">
+            <NumberFlow value={slice.length} /> / <NumberFlow value={models.length} />
+          </span>
+        </NumberFlowGroup>
         {remaining > 0 && (
           <div className="table-footer-actions">
             <motion.button

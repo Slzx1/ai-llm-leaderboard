@@ -21,6 +21,8 @@ export const SPRINGS = {
   modal: { type: "spring", visualDuration: 0.34, bounce: 0.08 },
   // Slide-over detail sheet: immediate lift-off + long feather-soft 120fps landing
   drawer: { type: "spring", visualDuration: 0.42, bounce: 0.04 },
+  // Table row FLIP reordering on sort/filter: smooth critically damped glide
+  row: { type: "spring", visualDuration: 0.34, bounce: 0.04 },
   // Small micro-badges (checkmarks, filter counts, copy tick): organic pop
   pop: { type: "spring", visualDuration: 0.28, bounce: 0.26 },
   // Toggle switch thumb: tactile iOS switch spring

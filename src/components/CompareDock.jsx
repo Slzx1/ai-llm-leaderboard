@@ -1,6 +1,7 @@
 import React from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { SPRINGS, TAPS } from "../lib/motion";
+import NumberFlow from "@number-flow/react";
+import { SPRINGS, TAPS, TRANSITIONS } from "../lib/motion";
 import { getVendor, shortCompareName } from "../lib/leaderboard";
 import { LiquidGlassSurface } from "./LiquidGlassSurface";
 
@@ -13,10 +14,11 @@ export function CompareDock({ data, models, onRemove, onClear, onOpenCompare }) 
           id="compare-dock"
           className="compare-dock-wrap"
           aria-live="polite"
-          initial={{ y: 90, opacity: 0, scale: 0.94 }}
+          initial={{ y: 84, opacity: 0, scale: 0.95 }}
           animate={{ y: 0, opacity: 1, scale: 1 }}
-          exit={{ y: 90, opacity: 0, scale: 0.94 }}
+          exit={{ y: 76, opacity: 0, scale: 0.96, transition: TRANSITIONS.exitFast }}
           transition={SPRINGS.island}
+          style={{ willChange: "transform, opacity" }}
         >
           <LiquidGlassSurface variant="dock" className="compare-dock-glass">
             <div className="compare-dock-chips" id="compare-dock-chips">
@@ -26,12 +28,12 @@ export function CompareDock({ data, models, onRemove, onClear, onOpenCompare }) 
                   return (
                     <motion.span
                       key={m.id}
-                      layout
+                      layout="position"
                       className="dock-chip"
                       title={m.name}
-                      initial={{ opacity: 0, scale: 0.8 }}
+                      initial={{ opacity: 0, scale: 0.84 }}
                       animate={{ opacity: 1, scale: 1 }}
-                      exit={{ opacity: 0, scale: 0.78 }}
+                      exit={{ opacity: 0, scale: 0.8, transition: { duration: 0.14 } }}
                       transition={SPRINGS.pop}
                     >
                       {v.icon && <img src={v.icon} alt={v.name} data-mono={v.mono ? "true" : "false"} />}
@@ -40,7 +42,7 @@ export function CompareDock({ data, models, onRemove, onClear, onOpenCompare }) 
                       <motion.button
                         type="button"
                         aria-label={`移除 ${m.name}`}
-                        whileTap={{ scale: 0.82 }}
+                        whileTap={{ scale: 0.84 }}
                         onClick={() => onRemove(m.id)}
                       >
                         ×
@@ -69,7 +71,13 @@ export function CompareDock({ data, models, onRemove, onClear, onOpenCompare }) 
                 whileTap={models.length >= 2 ? TAPS.button : undefined}
                 onClick={onOpenCompare}
               >
-                {models.length < 2 ? "再选 1 款" : `对比 (${models.length})`}
+                {models.length < 2 ? (
+                  "再选 1 款"
+                ) : (
+                  <>
+                    对比 (<NumberFlow value={models.length} />)
+                  </>
+                )}
               </motion.button>
             </div>
           </LiquidGlassSurface>

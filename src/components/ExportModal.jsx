@@ -212,112 +212,155 @@ export function ExportModal({
                               whileTap={disabled ? undefined : TAPS.chip}
                               onClick={() => setType(item.key)}
                             >
-                              <span className="export-type-title">{item.title}</span>
-                              {item.key === "compare" && (
-                                <span className="export-type-sub">
-                                  {compareCount >= 2 ? `已选 ${compareCount} 款` : "≥2 款"}
-                                </span>
+                              {selected && (
+                                <motion.span
+                                  layoutId="export-type-highlight"
+                                  className="export-type-bg"
+                                  transition={SPRINGS.pill}
+                                  aria-hidden="true"
+                                />
                               )}
+                              <span className="export-type-inner">
+                                <span className="export-type-title">{item.title}</span>
+                                {item.key === "compare" && (
+                                  <span className="export-type-sub">
+                                    {compareCount >= 2 ? `已选 ${compareCount} 款` : "≥2 款"}
+                                  </span>
+                                )}
+                              </span>
                             </motion.button>
                           );
                         })}
                       </div>
                     </div>
 
-                    {showTrack && (
-                      <div className="field-group">
-                        <label className="field-label" htmlFor="export-track-select">
-                          榜单
-                        </label>
-                        <select
-                          id="export-track-select"
-                          className="select-input"
-                          value={trackId}
-                          onChange={(e) => setTrackId(e.target.value)}
+                    <AnimatePresence initial={false}>
+                      {showTrack && (
+                        <motion.div
+                          key="export-track-field"
+                          initial={{ opacity: 0, height: 0 }}
+                          animate={{ opacity: 1, height: "auto" }}
+                          exit={{ opacity: 0, height: 0 }}
+                          transition={TRANSITIONS.collapse}
+                          style={{ overflow: "hidden" }}
                         >
-                          {trackOptions.map((id) => (
-                            <option key={id} value={id}>
-                              {data.tracks[id].name}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                    )}
+                          <div className="field-group">
+                            <label className="field-label" htmlFor="export-track-select">
+                              榜单
+                            </label>
+                            <select
+                              id="export-track-select"
+                              className="select-input"
+                              value={trackId}
+                              onChange={(e) => setTrackId(e.target.value)}
+                            >
+                              {trackOptions.map((id) => (
+                                <option key={id} value={id}>
+                                  {data.tracks[id].name}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                        </motion.div>
+                      )}
+                    </AnimatePresence>
 
-                    {showTableOpts && (
-                      <div className="export-field-row">
-                        <div className="field-group">
-                          <label className="field-label" htmlFor="export-limit-select">
-                            数量
-                          </label>
-                          <select
-                            id="export-limit-select"
-                            className="select-input"
-                            value={limit}
-                            onChange={(e) => setLimit(Number(e.target.value) || 20)}
-                          >
-                            <option value={10}>Top 10</option>
-                            <option value={20}>Top 20</option>
-                            <option value={30}>Top 30</option>
-                            <option value={50}>Top 50</option>
-                          </select>
-                        </div>
+                    <AnimatePresence initial={false}>
+                      {showTableOpts && (
+                        <motion.div
+                          key="export-table-opts"
+                          initial={{ opacity: 0, height: 0 }}
+                          animate={{ opacity: 1, height: "auto" }}
+                          exit={{ opacity: 0, height: 0 }}
+                          transition={TRANSITIONS.collapse}
+                          style={{ overflow: "hidden" }}
+                        >
+                          <div className="export-field-row">
+                            <div className="field-group">
+                              <label className="field-label" htmlFor="export-limit-select">
+                                数量
+                              </label>
+                              <select
+                                id="export-limit-select"
+                                className="select-input"
+                                value={limit}
+                                onChange={(e) => setLimit(Number(e.target.value) || 20)}
+                              >
+                                <option value={10}>Top 10</option>
+                                <option value={20}>Top 20</option>
+                                <option value={30}>Top 30</option>
+                                <option value={50}>Top 50</option>
+                              </select>
+                            </div>
 
-                        <div className="field-group">
-                          <label className="field-label" htmlFor="export-scope-select">
-                            范围
-                          </label>
-                          <select
-                            id="export-scope-select"
-                            className="select-input"
-                            value={scope}
-                            onChange={(e) => setScope(e.target.value)}
-                          >
-                            <option value="current">当前筛选</option>
-                            <option value="full">完整榜单</option>
-                          </select>
-                        </div>
-                      </div>
-                    )}
+                            <div className="field-group">
+                              <label className="field-label" htmlFor="export-scope-select">
+                                范围
+                              </label>
+                              <select
+                                id="export-scope-select"
+                                className="select-input"
+                                value={scope}
+                                onChange={(e) => setScope(e.target.value)}
+                              >
+                                <option value="current">当前筛选</option>
+                                <option value="full">完整榜单</option>
+                              </select>
+                            </div>
+                          </div>
+                        </motion.div>
+                      )}
+                    </AnimatePresence>
 
-                    {showParetoOpts && (
-                      <div className="export-field-row">
-                        <div className="field-group">
-                          <label className="field-label" htmlFor="export-pareto-mode">
-                            横轴
-                          </label>
-                          <select
-                            id="export-pareto-mode"
-                            className="select-input"
-                            value={paretoMode}
-                            onChange={(e) => {
-                              const next = e.target.value;
-                              setParetoMode(next);
-                              setParetoScale(next === "outputSpeed" ? "linear" : "log");
-                            }}
-                          >
-                            <option value="priceBlended">$/1M</option>
-                            <option value="costPerTask">$/Task</option>
-                            <option value="outputSpeed">tok/s</option>
-                          </select>
-                        </div>
+                    <AnimatePresence initial={false}>
+                      {showParetoOpts && (
+                        <motion.div
+                          key="export-pareto-opts"
+                          initial={{ opacity: 0, height: 0 }}
+                          animate={{ opacity: 1, height: "auto" }}
+                          exit={{ opacity: 0, height: 0 }}
+                          transition={TRANSITIONS.collapse}
+                          style={{ overflow: "hidden" }}
+                        >
+                          <div className="export-field-row">
+                            <div className="field-group">
+                              <label className="field-label" htmlFor="export-pareto-mode">
+                                横轴
+                              </label>
+                              <select
+                                id="export-pareto-mode"
+                                className="select-input"
+                                value={paretoMode}
+                                onChange={(e) => {
+                                  const next = e.target.value;
+                                  setParetoMode(next);
+                                  setParetoScale(next === "outputSpeed" ? "linear" : "log");
+                                }}
+                              >
+                                <option value="priceBlended">$/1M</option>
+                                <option value="costPerTask">$/Task</option>
+                                <option value="outputSpeed">tok/s</option>
+                              </select>
+                            </div>
 
-                        <div className="field-group">
-                          <label className="field-label" htmlFor="export-pareto-scale">
-                            刻度
-                          </label>
-                          <select
-                            id="export-pareto-scale"
-                            className="select-input"
-                            value={paretoScale}
-                            onChange={(e) => setParetoScale(e.target.value)}
-                          >
-                            <option value="log">Log</option>
-                            <option value="linear">Linear</option>
-                          </select>
-                        </div>
-                      </div>
-                    )}
+                            <div className="field-group">
+                              <label className="field-label" htmlFor="export-pareto-scale">
+                                刻度
+                              </label>
+                              <select
+                                id="export-pareto-scale"
+                                className="select-input"
+                                value={paretoScale}
+                                onChange={(e) => setParetoScale(e.target.value)}
+                              >
+                                <option value="log">Log</option>
+                                <option value="linear">Linear</option>
+                              </select>
+                            </div>
+                          </div>
+                        </motion.div>
+                      )}
+                    </AnimatePresence>
 
                     <div className="field-group">
                       <span className="field-label">主题</span>

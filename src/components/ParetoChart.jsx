@@ -35,12 +35,13 @@ export function ParetoChart({
   onSelectModel,
 }) {
   const stageRef = useRef(null);
-  const [stageSize, setStageSize] = useState({ width: 960, height: 410 });
+  const [stageSize, setStageSize] = useState(null);
   const [hovered, setHovered] = useState(null);
 
   // Imperative 120fps DOM refs — ZERO React re-renders during coordinate morph flight
   const prevCoordsRef = useRef(new Map());
   const prevLabelsRef = useRef(new Map());
+  const prevMorphSigRef = useRef("");
   const dotRefs = useRef(new Map());
   const nodeRefs = useRef(new Map());
   const labelRefs = useRef(new Map());
@@ -48,29 +49,57 @@ export function ParetoChart({
   const envelopeRef = useRef(null);
   const rafRef = useRef(null);
 
-  useEffect(() => {
+  // Synchronously measure stage before first paint so mobile never renders fake 960px coordinates
+  useLayoutEffect(() => {
     const node = stageRef.current;
-    if (!node || typeof ResizeObserver === "undefined") return;
-    const update = () => {
-      const rect = node.getBoundingClientRect();
-      if (rect.width > 0 && rect.height > 0) {
+    if (!node) return;
+    const measure = () => {
+      const w = node.clientWidth;
+      const h = node.clientHeight;
+      if (w > 0 && h > 0) {
         setStageSize((prev) => {
-          const nw = Math.max(300, Math.round(rect.width));
-          const nh = Math.max(260, Math.round(rect.height));
-          return Math.abs(prev.width - nw) > 2 || Math.abs(prev.height - nh) > 2
-            ? { width: nw, height: nh }
-            : prev;
+          const nw = Math.max(260, Math.round(w));
+          const nh = Math.max(240, Math.round(h));
+          if (!prev || Math.abs(prev.width - nw) > 2 || Math.abs(prev.height - nh) > 2) {
+            return { width: nw, height: nh };
+          }
+          return prev;
         });
       }
     };
-    update();
-    const ro = new ResizeObserver(update);
+    measure();
+    if (typeof ResizeObserver === "undefined") return undefined;
+    const ro = new ResizeObserver(measure);
     ro.observe(node);
     return () => ro.disconnect();
   }, []);
 
+  const morphSignature = useMemo(() => {
+    const fIds = pareto.frontier.map((p) => p.model.id).join(",");
+    return `${paretoMode}|${paretoScale}|${pareto.valid.length}|${fIds}`;
+  }, [paretoMode, paretoScale, pareto]);
+
   const layout = useMemo(() => {
     const { cfg, valid, frontier, frontierSet, dominatorMap } = pareto;
+    if (!stageSize) {
+      return {
+        ready: false,
+        cfg,
+        valid,
+        frontier,
+        frontierSet,
+        dominatorMap,
+        width: 0,
+        height: 0,
+        pad: { top: 24, right: 28, bottom: 44, left: 50 },
+        plotW: 0,
+        plotH: 0,
+        xTicks: [],
+        yTicks: [],
+        targetCoords: new Map(),
+        labels: new Map(),
+      };
+    }
     const { width, height } = stageSize;
     const pad = { top: 24, right: 28, bottom: 44, left: 50 };
     const plotW = Math.max(120, width - pad.left - pad.right);
@@ -78,6 +107,7 @@ export function ParetoChart({
 
     if (!valid.length) {
       return {
+        ready: true,
         cfg,
         valid,
         frontier,
@@ -181,6 +211,7 @@ export function ParetoChart({
     }
 
     return {
+      ready: true,
       cfg,
       valid,
       frontier,
@@ -200,10 +231,14 @@ export function ParetoChart({
 
   // Apply coordinates imperatively to DOM & SVG with ZERO React re-renders (pure 120fps)
   useLayoutEffect(() => {
+    if (!layout.ready) return;
     const target = layout.targetCoords;
     const targetLabels = layout.labels;
     const prev = prevCoordsRef.current;
     const prevLbls = prevLabelsRef.current;
+    const prevSig = prevMorphSigRef.current;
+    const dataChanged = Boolean(prevSig && prevSig !== morphSignature);
+    prevMorphSigRef.current = morphSignature;
 
     if (rafRef.current) {
       cancelAnimationFrame(rafRef.current);
@@ -213,21 +248,18 @@ export function ParetoChart({
     const baseY = (layout.pad.top + layout.plotH).toFixed(1);
 
     const paintFrame = (coordsMap, labelsMap) => {
-      // 1. Update non-frontier SVG circles directly
       for (const [id, c] of coordsMap.entries()) {
         const circle = dotRefs.current.get(id);
         if (circle) {
           circle.setAttribute("cx", c.px.toFixed(2));
           circle.setAttribute("cy", c.py.toFixed(2));
         }
-        // 2. Update frontier HTML nodes via GPU translate3d (zero layout thrash)
         const nodeEl = nodeRefs.current.get(id);
         if (nodeEl) {
           nodeEl.style.transform = `translate3d(${c.px.toFixed(2)}px, ${c.py.toFixed(2)}px, 0) translate(-50%, -50%)`;
         }
       }
 
-      // 3. Update frontier labels via GPU translate3d (smooth glide, zero teleport)
       for (const [id, lp] of labelsMap.entries()) {
         const lblEl = labelRefs.current.get(id);
         if (lblEl) {
@@ -235,7 +267,6 @@ export function ParetoChart({
         }
       }
 
-      // 4. Update Pareto polyline & area envelope directly
       if (layout.frontier.length >= 2) {
         const pts = [];
         let first = null;
@@ -261,7 +292,8 @@ export function ParetoChart({
       }
     };
 
-    if (prev.size === 0 || target.size === 0) {
+    // Only animate Bézier coordinate flight when mode/scale/filter changed — NEVER on initial mount or resize!
+    if (!dataChanged || prev.size === 0 || target.size === 0) {
       prevCoordsRef.current = new Map(target);
       prevLabelsRef.current = new Map(targetLabels);
       paintFrame(target, targetLabels);
@@ -349,10 +381,10 @@ export function ParetoChart({
         rafRef.current = null;
       }
     };
-  }, [layout]);
+  }, [layout, morphSignature]);
 
   const initialFrontierPoints = useMemo(() => {
-    if (layout.frontier.length < 2) return null;
+    if (!layout.ready || layout.frontier.length < 2) return null;
     const pts = layout.frontier
       .map((p) => layout.targetCoords.get(p.model.id))
       .filter(Boolean)
@@ -368,7 +400,7 @@ export function ParetoChart({
   }, [layout]);
 
   const tooltipInfo = useMemo(() => {
-    if (!hovered) return null;
+    if (!hovered || !layout.ready) return null;
     const pt = layout.valid.find((p) => p.model.id === hovered.id);
     if (!pt) return null;
     const m = pt.model;
@@ -436,7 +468,7 @@ export function ParetoChart({
       </div>
 
       <div className="pareto-stage" id="pareto-stage" ref={stageRef}>
-        {layout.valid.length === 0 ? (
+        {!layout.ready ? null : layout.valid.length === 0 ? (
           <div className="empty-state">无符合条件数据</div>
         ) : (
           <>

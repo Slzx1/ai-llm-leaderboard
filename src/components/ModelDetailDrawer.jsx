@@ -219,21 +219,32 @@ export function ModelDetailDrawer({
                   <div>
                     <h3 className="drawer-section-title">档位 ({details.siblings.length})</h3>
                     <div className="cross-track-list">
-                      {details.siblings.map((sb) => (
-                        <motion.div
-                          key={sb.id}
-                          className={`cross-track-item${sb.id === model.id ? " is-current" : ""}`}
-                          whileTap={{ scale: 0.985 }}
-                          onClick={() => onSelectSibling(sb.id)}
-                        >
-                          <span>{sb.name}</span>
-                          <span className="mono">
-                            <strong>{formatColValue(sb.score, details.primaryCol)}</strong>
-                            {sb.outputSpeed != null ? ` · ${Math.round(sb.outputSpeed)} t/s` : ""}
-                            {sb.costPerTask != null ? ` · $${Number(sb.costPerTask).toFixed(2)}` : ""}
-                          </span>
-                        </motion.div>
-                      ))}
+                      {details.siblings.map((sb) => {
+                        const isCur = sb.id === model.id;
+                        return (
+                          <motion.div
+                            key={sb.id}
+                            className={`cross-track-item${isCur ? " is-current" : ""}`}
+                            whileTap={{ scale: 0.985 }}
+                            onClick={() => onSelectSibling(sb.id)}
+                          >
+                            {isCur && (
+                              <motion.span
+                                layoutId="drawer-sibling-active"
+                                className="sibling-active-bg"
+                                transition={SPRINGS.pill}
+                                aria-hidden="true"
+                              />
+                            )}
+                            <span className="cross-track-label">{sb.name}</span>
+                            <span className="mono cross-track-val">
+                              <strong>{formatColValue(sb.score, details.primaryCol)}</strong>
+                              {sb.outputSpeed != null ? ` · ${Math.round(sb.outputSpeed)} t/s` : ""}
+                              {sb.costPerTask != null ? ` · $${Number(sb.costPerTask).toFixed(2)}` : ""}
+                            </span>
+                          </motion.div>
+                        );
+                      })}
                     </div>
                   </div>
                 )}

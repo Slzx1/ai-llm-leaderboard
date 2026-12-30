@@ -45,6 +45,7 @@ import { CompareDock } from "./components/CompareDock";
 import { CompareModal } from "./components/CompareModal";
 import { ExportModal } from "./components/ExportModal";
 import { SourcesModal } from "./components/SourcesModal";
+import { VendorRibbon } from "./components/VendorRibbon";
 
 const THEME_STORAGE_KEY = "modelrank_theme_mode";
 const THEME_MODES = ["auto", "light", "dark"];
@@ -321,6 +322,24 @@ export default function App() {
   }, [data, navGroup]);
 
   const [trackDirection, setTrackDirection] = useState(1);
+  const [isMobileViewport, setIsMobileViewport] = useState(() =>
+    typeof window !== "undefined" && window.matchMedia
+      ? window.matchMedia("(max-width: 640px)").matches
+      : false
+  );
+
+  useEffect(() => {
+    if (typeof window === "undefined" || !window.matchMedia) return undefined;
+    const mq = window.matchMedia("(max-width: 640px)");
+    const onChange = (e) => setIsMobileViewport(e.matches);
+    setIsMobileViewport(mq.matches);
+    if (mq.addEventListener) mq.addEventListener("change", onChange);
+    else mq.addListener(onChange);
+    return () => {
+      if (mq.removeEventListener) mq.removeEventListener("change", onChange);
+      else mq.removeListener(onChange);
+    };
+  }, []);
 
   const switchTrack = useCallback(
     (nextId) => {
@@ -328,7 +347,10 @@ export default function App() {
       const t = data.tracks[nextId];
       const prevGrp = activeTrack ? getNavGroupForTrack(activeTrack.id, data) : navGroup;
       const nextGrp = getNavGroupForTrack(nextId, data);
-      if (prevGrp !== nextGrp) {
+      if (prevGrp === "pareto" || nextGrp === "pareto") {
+        // Keep Pareto enter/exit purely vertical without conflicting horizontal table slide
+        setTrackDirection(0);
+      } else if (prevGrp !== nextGrp) {
         const order = ["index", "pareto", "arena"];
         setTrackDirection(order.indexOf(nextGrp) >= order.indexOf(prevGrp) ? 1 : -1);
       } else {
@@ -908,296 +930,346 @@ export default function App() {
 
         {/* Main Workspace */}
         <main className="main-content">
-          {/* Sub-Track Sliding Strip + NumberFlow Inline Telemetry */}
-          <div id="subnav-row" className={`subnav-row${subTrackItems.length <= 1 ? " is-subtrack-empty" : ""}`}>
-            {subTrackItems.length > 1 && (
-              <div className="subtrack-scroll">
-                <SlidingSegmented
-                  id="subtrack-seg"
-                  layoutId={`subtrack-pill-${navGroup}`}
-                  className="subtrack-seg"
-                  role="tablist"
-                  ariaLabel="维度切换"
-                  items={subTrackItems}
-                  value={activeTrack?.id}
-                  onChange={switchTrack}
-                />
-              </div>
-            )}
-
-            <div className="subnav-meta">
-              <NumberFlowGroup>
-                <span id="subnav-leader" className="subnav-leader">
-                  {topModel ? (
-                    <>
-                      <span className="leader-rank">#1</span>
-                      <VendorIcon vendor={getVendor(data, topModel.vendor)} size="sm" />
-                      <span className="leader-name" title={topModel.name}>
-                        {topModel.name}
-                      </span>
-                      <span className="leader-score">
-                        {topScoreNum != null ? (
-                          sortKey === "votes" ? (
-                            <NumberFlow value={Number(topScoreNum)} />
-                          ) : (
-                            <NumberFlow value={Number(topScoreNum)} {...getNumberFlowProps(activeSortCol)} />
-                          )
-                        ) : (
-                          "—"
+          {/* Zero-gap top stack so mobile subnav-row collapses smoothly with zero 44px jump */}
+          <div className="top-controls-stack">
+            <AnimatePresence initial={false}>
+              {(!isMobileViewport || subTrackItems.length > 1) && (
+                <motion.div
+                  key="subnav-collapse-wrap"
+                  className="subnav-collapse-wrap"
+                  initial={{ opacity: 0, height: 0 }}
+                  animate={{ opacity: 1, height: "auto" }}
+                  exit={{ opacity: 0, height: 0 }}
+                  transition={TRANSITIONS.collapse}
+                >
+                  <div className="subnav-collapse-inner">
+                    <div id="subnav-row" className="subnav-row">
+                      <AnimatePresence mode="wait" initial={false}>
+                        {subTrackItems.length > 1 && (
+                          <motion.div
+                            key={`subtrack-${navGroup}`}
+                            className="subtrack-scroll"
+                            initial={{ opacity: 0, y: 4 }}
+                            animate={{ opacity: 1, y: 0 }}
+                            exit={{ opacity: 0, y: -4 }}
+                            transition={{ duration: 0.18 }}
+                          >
+                            <SlidingSegmented
+                              id="subtrack-seg"
+                              layoutId={`subtrack-pill-${navGroup}`}
+                              className="subtrack-seg"
+                              role="tablist"
+                              ariaLabel="维度切换"
+                              items={subTrackItems}
+                              value={activeTrack?.id}
+                              onChange={switchTrack}
+                            />
+                          </motion.div>
                         )}
-                      </span>
-                      <span className="leader-sep">·</span>
-                      <span className="leader-count">
-                        <NumberFlow value={displayModels.length} suffix=" 款" />
-                      </span>
-                    </>
-                  ) : (
-                    <span className="leader-count">0 款</span>
-                  )}
-                </span>
-              </NumberFlowGroup>
+                      </AnimatePresence>
 
-              {sourceMeta && (
-                <a
-                  id="subnav-source"
-                  className="source-link"
-                  href={sourceMeta.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
-                  {sourceMeta.name} ↗
-                </a>
+                      <div className="subnav-meta">
+                        <NumberFlowGroup>
+                          <span id="subnav-leader" className="subnav-leader">
+                            {topModel ? (
+                              <>
+                                <span className="leader-rank">#1</span>
+                                <VendorIcon vendor={getVendor(data, topModel.vendor)} size="sm" />
+                                <span className="leader-name" title={topModel.name}>
+                                  {topModel.name}
+                                </span>
+                                <span className="leader-score">
+                                  {topScoreNum != null ? (
+                                    sortKey === "votes" ? (
+                                      <NumberFlow value={Number(topScoreNum)} />
+                                    ) : (
+                                      <NumberFlow value={Number(topScoreNum)} {...getNumberFlowProps(activeSortCol)} />
+                                    )
+                                  ) : (
+                                    "—"
+                                  )}
+                                </span>
+                                <span className="leader-sep">·</span>
+                                <span className="leader-count">
+                                  <NumberFlow value={displayModels.length} suffix=" 款" />
+                                </span>
+                              </>
+                            ) : (
+                              <span className="leader-count">0 款</span>
+                            )}
+                          </span>
+                        </NumberFlowGroup>
+
+                        {sourceMeta && (
+                          <a
+                            id="subnav-source"
+                            className="source-link"
+                            href={sourceMeta.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                          >
+                            {sourceMeta.name} ↗
+                          </a>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                </motion.div>
               )}
-            </div>
-          </div>
+            </AnimatePresence>
 
-          {/* Unified Search & Filter Card */}
-          <section
-            id="toolbar"
-            className={`search-card control-card${mobileFiltersOpen ? " filters-open" : ""}`}
-            aria-label="搜索与筛选"
-          >
-            <div className="search-row">
-              <div className="search-field">
-                <svg className="search-icon" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <circle cx="11" cy="11" r="8" />
-                  <path d="m21 21-4.3-4.3" />
-                </svg>
-                <input
-                  ref={searchInputRef}
-                  id="search-input"
-                  className="search-input"
-                  type="search"
-                  placeholder="搜索模型或厂商"
-                  autoComplete="off"
-                  spellCheck={false}
-                  value={search}
-                  onChange={(e) => {
-                    setSearch(e.target.value);
-                    setVisibleCount(PAGE_STEP);
-                  }}
-                />
-                <AnimatePresence>
-                  {search.length > 0 && (
-                    <motion.button
-                      id="search-clear"
-                      className="field-icon-btn"
-                      type="button"
-                      title="清空"
-                      aria-label="清空"
-                      initial={{ opacity: 0, scale: 0.7 }}
-                      animate={{ opacity: 1, scale: 1 }}
-                      exit={{ opacity: 0, scale: 0.7 }}
-                      transition={SPRINGS.pop}
-                      whileTap={TAPS.icon}
-                      onClick={() => {
-                        setSearch("");
-                        searchInputRef.current?.focus();
-                      }}
-                    >
-                      <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-                        <path d="M18 6L6 18M6 6l12 12" />
-                      </svg>
-                    </motion.button>
-                  )}
-                </AnimatePresence>
-              </div>
-
-              <motion.button
-                id="btn-mobile-filter"
-                className="btn btn-secondary btn-sm mobile-filter-btn"
-                type="button"
-                aria-expanded={mobileFiltersOpen}
-                aria-controls="toolbar"
-                whileTap={TAPS.button}
-                onClick={() => setMobileFiltersOpen((v) => !v)}
-              >
-                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3" />
-                </svg>
-                <span>筛选</span>
-                <AnimatePresence>
-                  {activeFilterCount > 0 && (
-                    <motion.span
-                      id="mobile-filter-badge"
-                      className="filter-badge"
-                      initial={{ scale: 0.4, opacity: 0 }}
-                      animate={{ scale: 1, opacity: 1 }}
-                      exit={{ scale: 0.4, opacity: 0 }}
-                      transition={SPRINGS.pop}
-                    >
-                      {activeFilterCount}
-                    </motion.span>
-                  )}
-                </AnimatePresence>
-              </motion.button>
-            </div>
-
-            <div className="filter-controls">
-              <SlidingSegmented
-                id="license-seg"
-                layoutId="license-pill"
-                items={LICENSE_ITEMS}
-                value={license}
-                onChange={(val) => {
-                  setLicense(val);
-                  setVisibleCount(PAGE_STEP);
-                }}
-                ariaLabel="许可筛选"
-              />
-
-              <select
-                id="vendor-select"
-                className="select-input vendor-select"
-                aria-label="按厂商筛选"
-                value={vendor}
-                onChange={(e) => {
-                  setVendor(e.target.value);
-                  setVisibleCount(PAGE_STEP);
-                }}
-              >
-                <option value="all">全部厂商 ({sortedVendors.length})</option>
-                {sortedVendors.map(([vid, cnt]) => {
-                  const v = getVendor(data, vid);
-                  return (
-                    <option key={vid} value={vid}>
-                      {v.name} ({cnt})
-                    </option>
-                  );
-                })}
-              </select>
-
-              <div className="toggle-group">
-                <SpringToggleChip
-                  id="pareto-only-wrap"
-                  hidden={!canPareto}
-                  checked={paretoOnly}
-                  onChange={(v) => {
-                    setParetoOnly(v);
-                    setVisibleCount(PAGE_STEP);
-                  }}
-                  label="仅前沿"
-                  title="仅显示当前帕累托前沿模型"
-                />
-                <SpringToggleChip
-                  id="dedup-release-wrap"
-                  hidden={!activeTrack?.supportsReleaseDedup}
-                  checked={dedupRelease}
-                  onChange={(v) => {
-                    setDedupRelease(v);
-                    setVisibleCount(PAGE_STEP);
-                  }}
-                  label="去重"
-                  title="同模型不同推理档位仅保留最优"
-                />
-                <SpringToggleChip
-                  id="flagship-toggle-wrap"
-                  checked={flagshipOnly}
-                  onChange={(v) => {
-                    setFlagshipOnly(v);
-                    setVisibleCount(PAGE_STEP);
-                  }}
-                  label="各厂最强"
-                  title="每个厂商仅保留排名最高一款"
-                />
-              </div>
-            </div>
-          </section>
-
-          {/* Dynamic Official-Logo Vendor Ribbon with Shared Sliding Pill */}
-          {activeTrack && (
-            <div
-              id="vendor-ribbon"
-              className={`vendor-ribbon${vendorRibbonExpanded ? " is-expanded" : ""}`}
-              aria-label="厂商筛选"
+            {/* Unified Search & Filter Card */}
+            <section
+              id="toolbar"
+              className={`search-card control-card${mobileFiltersOpen ? " filters-open" : ""}`}
+              aria-label="搜索与筛选"
             >
-              <motion.button
-                type="button"
-                className={`vendor-chip${vendor === "all" ? " is-active" : ""}`}
-                data-vendor="all"
-                whileTap={TAPS.chip}
-                onClick={() => {
-                  setVendor("all");
-                  setVisibleCount(PAGE_STEP);
-                }}
-              >
-                {vendor === "all" && (
-                  <motion.span
-                    layoutId="vendor-active-pill"
-                    className="vendor-pill-bg"
-                    transition={SPRINGS.pill}
-                    aria-hidden="true"
+              <div className="search-row">
+                <div className="search-field">
+                  <svg className="search-icon" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <circle cx="11" cy="11" r="8" />
+                    <path d="m21 21-4.3-4.3" />
+                  </svg>
+                  <input
+                    ref={searchInputRef}
+                    id="search-input"
+                    className="search-input"
+                    type="search"
+                    placeholder="搜索模型或厂商"
+                    autoComplete="off"
+                    spellCheck={false}
+                    value={search}
+                    onChange={(e) => {
+                      setSearch(e.target.value);
+                      setVisibleCount(PAGE_STEP);
+                    }}
                   />
-                )}
-                <span className="vendor-chip-inner">
-                  <span>全部</span>
-                  <span className="vendor-chip-cnt">{sortedVendors.length}</span>
-                </span>
-              </motion.button>
+                  <AnimatePresence>
+                    {search.length > 0 && (
+                      <motion.button
+                        id="search-clear"
+                        className="field-icon-btn"
+                        type="button"
+                        title="清空"
+                        aria-label="清空"
+                        initial={{ opacity: 0, scale: 0.7 }}
+                        animate={{ opacity: 1, scale: 1 }}
+                        exit={{ opacity: 0, scale: 0.7 }}
+                        transition={SPRINGS.pop}
+                        whileTap={TAPS.icon}
+                        onClick={() => {
+                          setSearch("");
+                          searchInputRef.current?.focus();
+                        }}
+                      >
+                        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+                          <path d="M18 6L6 18M6 6l12 12" />
+                        </svg>
+                      </motion.button>
+                    )}
+                  </AnimatePresence>
+                </div>
 
-              {sortedVendors.length > 10 && (
                 <motion.button
+                  id="btn-mobile-filter"
+                  className="btn btn-secondary btn-sm mobile-filter-btn"
                   type="button"
-                  className="vendor-chip vendor-chip-toggle"
-                  whileTap={TAPS.chip}
-                  onClick={() => setVendorRibbonExpanded((e) => !e)}
+                  aria-expanded={mobileFiltersOpen}
+                  aria-controls="toolbar"
+                  whileTap={TAPS.button}
+                  onClick={() => setMobileFiltersOpen((v) => !v)}
                 >
-                  {vendorRibbonExpanded ? "收起" : `+${sortedVendors.length}`}
+                  <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3" />
+                  </svg>
+                  <span>筛选</span>
+                  <AnimatePresence>
+                    {activeFilterCount > 0 && (
+                      <motion.span
+                        id="mobile-filter-badge"
+                        className="filter-badge"
+                        initial={{ scale: 0.4, opacity: 0 }}
+                        animate={{ scale: 1, opacity: 1 }}
+                        exit={{ scale: 0.4, opacity: 0 }}
+                        transition={SPRINGS.pop}
+                      >
+                        {activeFilterCount}
+                      </motion.span>
+                    )}
+                  </AnimatePresence>
                 </motion.button>
-              )}
+              </div>
 
-              {sortedVendors.map(([vid, cnt]) => {
-                const v = getVendor(data, vid);
-                const isActive = vendor === vid;
-                return (
-                  <motion.button
-                    key={vid}
-                    type="button"
-                    className={`vendor-chip${isActive ? " is-active" : ""}`}
-                    data-vendor={vid}
-                    whileTap={TAPS.chip}
-                    onClick={() => {
-                      setVendor(vid);
+              {isMobileViewport ? (
+                <AnimatePresence initial={false}>
+                  {mobileFiltersOpen && (
+                    <motion.div
+                      key="mobile-filter-drawer"
+                      className="filter-collapse-wrap"
+                      initial={{ opacity: 0, height: 0 }}
+                      animate={{ opacity: 1, height: "auto" }}
+                      exit={{ opacity: 0, height: 0 }}
+                      transition={TRANSITIONS.collapse}
+                    >
+                      <div className="filter-controls is-mobile-animated">
+                        <SlidingSegmented
+                          id="license-seg"
+                          layoutId="license-pill"
+                          items={LICENSE_ITEMS}
+                          value={license}
+                          onChange={(val) => {
+                            setLicense(val);
+                            setVisibleCount(PAGE_STEP);
+                          }}
+                          ariaLabel="许可筛选"
+                        />
+
+                        <select
+                          id="vendor-select"
+                          className="select-input vendor-select"
+                          aria-label="按厂商筛选"
+                          value={vendor}
+                          onChange={(e) => {
+                            setVendor(e.target.value);
+                            setVisibleCount(PAGE_STEP);
+                          }}
+                        >
+                          <option value="all">全部厂商 ({sortedVendors.length})</option>
+                          {sortedVendors.map(([vid, cnt]) => {
+                            const v = getVendor(data, vid);
+                            return (
+                              <option key={vid} value={vid}>
+                                {v.name} ({cnt})
+                              </option>
+                            );
+                          })}
+                        </select>
+
+                        <div className="toggle-group">
+                          <SpringToggleChip
+                            id="pareto-only-wrap"
+                            hidden={!canPareto}
+                            checked={paretoOnly}
+                            onChange={(v) => {
+                              setParetoOnly(v);
+                              setVisibleCount(PAGE_STEP);
+                            }}
+                            label="仅前沿"
+                            title="仅显示当前帕累托前沿模型"
+                          />
+                          <SpringToggleChip
+                            id="dedup-release-wrap"
+                            hidden={!activeTrack?.supportsReleaseDedup}
+                            checked={dedupRelease}
+                            onChange={(v) => {
+                              setDedupRelease(v);
+                              setVisibleCount(PAGE_STEP);
+                            }}
+                            label="去重"
+                            title="同模型不同推理档位仅保留最优"
+                          />
+                          <SpringToggleChip
+                            id="flagship-toggle-wrap"
+                            checked={flagshipOnly}
+                            onChange={(v) => {
+                              setFlagshipOnly(v);
+                              setVisibleCount(PAGE_STEP);
+                            }}
+                            label="各厂最强"
+                            title="每个厂商仅保留排名最高一款"
+                          />
+                        </div>
+                      </div>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+              ) : (
+                <div className="filter-controls">
+                  <SlidingSegmented
+                    id="license-seg"
+                    layoutId="license-pill"
+                    items={LICENSE_ITEMS}
+                    value={license}
+                    onChange={(val) => {
+                      setLicense(val);
+                      setVisibleCount(PAGE_STEP);
+                    }}
+                    ariaLabel="许可筛选"
+                  />
+
+                  <select
+                    id="vendor-select"
+                    className="select-input vendor-select"
+                    aria-label="按厂商筛选"
+                    value={vendor}
+                    onChange={(e) => {
+                      setVendor(e.target.value);
                       setVisibleCount(PAGE_STEP);
                     }}
                   >
-                    {isActive && (
-                      <motion.span
-                        layoutId="vendor-active-pill"
-                        className="vendor-pill-bg"
-                        transition={SPRINGS.pill}
-                        aria-hidden="true"
-                      />
-                    )}
-                    <span className="vendor-chip-inner">
-                      {v.icon && <img src={v.icon} alt={v.name} data-mono={v.mono ? "true" : "false"} loading="lazy" />}
-                      <span>{v.name}</span>
-                      <span className="vendor-chip-cnt">{cnt}</span>
-                    </span>
-                  </motion.button>
-                );
-              })}
-            </div>
+                    <option value="all">全部厂商 ({sortedVendors.length})</option>
+                    {sortedVendors.map(([vid, cnt]) => {
+                      const v = getVendor(data, vid);
+                      return (
+                        <option key={vid} value={vid}>
+                          {v.name} ({cnt})
+                        </option>
+                      );
+                    })}
+                  </select>
+
+                  <div className="toggle-group">
+                    <SpringToggleChip
+                      id="pareto-only-wrap"
+                      hidden={!canPareto}
+                      checked={paretoOnly}
+                      onChange={(v) => {
+                        setParetoOnly(v);
+                        setVisibleCount(PAGE_STEP);
+                      }}
+                      label="仅前沿"
+                      title="仅显示当前帕累托前沿模型"
+                    />
+                    <SpringToggleChip
+                      id="dedup-release-wrap"
+                      hidden={!activeTrack?.supportsReleaseDedup}
+                      checked={dedupRelease}
+                      onChange={(v) => {
+                        setDedupRelease(v);
+                        setVisibleCount(PAGE_STEP);
+                      }}
+                      label="去重"
+                      title="同模型不同推理档位仅保留最优"
+                    />
+                    <SpringToggleChip
+                      id="flagship-toggle-wrap"
+                      checked={flagshipOnly}
+                      onChange={(v) => {
+                        setFlagshipOnly(v);
+                        setVisibleCount(PAGE_STEP);
+                      }}
+                      label="各厂最强"
+                      title="每个厂商仅保留排名最高一款"
+                    />
+                  </div>
+                </div>
+              )}
+            </section>
+          </div>
+
+          {/* Dynamic Official-Logo Vendor Ribbon with Smooth Expand/Collapse + FLIP Reflow */}
+          {activeTrack && (
+            <VendorRibbon
+              data={data}
+              sortedVendors={sortedVendors}
+              vendor={vendor}
+              expanded={vendorRibbonExpanded}
+              onSelectVendor={(vid) => {
+                setVendor(vid);
+                setVisibleCount(PAGE_STEP);
+              }}
+              onToggleExpanded={() => setVendorRibbonExpanded((e) => !e)}
+            />
           )}
 
           {/* Zero-gap stack so collapsing ParetoChart glides smoothly to 0px with zero flex-gap jump */}
