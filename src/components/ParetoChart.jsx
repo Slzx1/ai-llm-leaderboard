@@ -32,7 +32,7 @@ function estimateInitialStageSize() {
     // 10px*2 main padding + 10px*2 card padding + 2px borders
     return { width: Math.max(260, vw - 42), height: 300 };
   }
-  const containerW = Math.min(1220, vw) - 40;
+  const containerW = Math.min(1360, vw) - 40;
   return { width: Math.max(300, containerW - 34), height: 410 };
 }
 

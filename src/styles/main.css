@@ -60,7 +60,7 @@
 
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
   --dur: 180ms;
-  --container: 1220px;
+  --container: 1360px;
 
   --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI",
     "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
@@ -1408,7 +1408,7 @@ button:focus-visible, a:focus-visible, [role="tab"]:focus-visible, select:focus-
   font-weight: 600;
   letter-spacing: 0.01em;
   text-align: left;
-  padding: 10px 10px;
+  padding: 10px 7px;
   border-bottom: 1px solid var(--border);
   white-space: nowrap;
   user-select: none;
@@ -1416,6 +1416,10 @@ button:focus-visible, a:focus-visible, [role="tab"]:focus-visible, select:focus-
 
 .lb-table thead th.th-right {
   text-align: right;
+}
+
+.lb-table thead th.th-right .th-inner {
+  justify-content: flex-end;
 }
 
 .lb-table thead th.sortable {
@@ -1435,7 +1439,7 @@ button:focus-visible, a:focus-visible, [role="tab"]:focus-visible, select:focus-
 .th-inner {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 3px;
   transition: transform 120ms var(--ease);
 }
 
@@ -1476,15 +1480,15 @@ button:focus-visible, a:focus-visible, [role="tab"]:focus-visible, select:focus-
 }
 
 .lb-table td {
-  padding: 9px 10px;
+  padding: 9px 7px;
   vertical-align: middle;
 }
 
 .col-check {
-  width: 40px;
+  width: 34px;
   text-align: center !important;
-  padding-left: 12px !important;
-  padding-right: 4px !important;
+  padding-left: 10px !important;
+  padding-right: 2px !important;
 }
 
 .compare-checkbox {
@@ -1497,10 +1501,10 @@ button:focus-visible, a:focus-visible, [role="tab"]:focus-visible, select:focus-
 }
 
 .col-rank {
-  width: 50px;
+  width: 42px;
   text-align: center !important;
-  padding-left: 4px !important;
-  padding-right: 6px !important;
+  padding-left: 2px !important;
+  padding-right: 4px !important;
 }
 
 .rank-badge {
@@ -1536,13 +1540,13 @@ button:focus-visible, a:focus-visible, [role="tab"]:focus-visible, select:focus-
 }
 
 .col-model {
-  min-width: 230px;
+  min-width: 205px;
 }
 
 .model-cell {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 9px;
   min-width: 0;
 }
 
@@ -1629,7 +1633,7 @@ button:focus-visible, a:focus-visible, [role="tab"]:focus-visible, select:focus-
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  max-width: 260px;
+  max-width: 230px;
 }
 
 .model-sub {
@@ -1674,8 +1678,8 @@ button:focus-visible, a:focus-visible, [role="tab"]:focus-visible, select:focus-
 }
 
 .col-primary-score {
-  min-width: 132px;
-  width: 142px;
+  min-width: 110px;
+  width: 118px;
 }
 
 .primary-score-wrap {
@@ -1733,12 +1737,47 @@ button:focus-visible, a:focus-visible, [role="tab"]:focus-visible, select:focus-
   display: inline-flex;
   align-items: center;
   justify-content: flex-end;
-  padding: 2px 7px;
+  padding: 2px 6px;
   border-radius: 6px;
   font-family: var(--font-mono);
   font-size: 12.5px;
   font-weight: 500;
   color: var(--ink-secondary);
+}
+
+/* Compact desktop header wrap safety for 1024px–1260px windows so wide tables never need horizontal scroll */
+@media (min-width: 641px) and (max-width: 1280px) {
+  .lb-table thead th {
+    font-size: 11px;
+    padding: 9px 5px;
+  }
+
+  .lb-table thead th.th-right {
+    white-space: normal;
+    line-height: 1.25;
+  }
+
+  .lb-table td {
+    padding: 8px 5px;
+  }
+
+  .col-model {
+    min-width: 185px;
+  }
+
+  .model-name {
+    max-width: 185px;
+  }
+
+  .col-primary-score {
+    min-width: 96px;
+    width: 104px;
+  }
+
+  .dim-pill {
+    padding: 2px 5px;
+    font-size: 12px;
+  }
 }
 
 .dim-pill.tier-top {
