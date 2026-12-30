@@ -1,4 +1,4 @@
-const CACHE_NAME = "modelrank-shell-v15";
+const CACHE_NAME = "modelrank-shell-v16";
 const CORE_ASSETS = [
   "./",
   "./index.html",

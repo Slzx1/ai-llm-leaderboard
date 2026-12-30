@@ -57,17 +57,30 @@ jobs:
             echo "should_deploy=false" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: Setup Node.js 22
+        if: steps.check.outputs.should_deploy == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Build React + Vite frontend
+        if: steps.check.outputs.should_deploy == 'true'
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+
       - name: Assemble clean static site artifact
         if: steps.check.outputs.should_deploy == 'true'
         run: |
           rm -rf _site
-          mkdir -p _site/scripts
-          cp index.html favicon.ico manifest.webmanifest sw.js _site/
-          cp -r styles _site/
-          cp -r data _site/
-          cp -r assets _site/
-          cp -r downloads _site/
-          cp scripts/app.js scripts/exporter.js _site/scripts/
+          mkdir -p _site/scripts _site/assets _site/data _site/downloads
+          cp -r dist/* _site/
+          cp favicon.ico manifest.webmanifest sw.js _site/
+          cp -r data/. _site/data/
+          cp -r assets/. _site/assets/
+          cp -r downloads/. _site/downloads/
+          cp scripts/exporter.js _site/scripts/
 
       - name: Setup Pages
         if: steps.check.outputs.should_deploy == 'true'
