@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { AnimatePresence, motion } from "motion/react";
-import { BEZIERS, OVERLAY_MOTION, TAPS } from "../lib/motion";
+import { motion } from "motion/react";
+import { BEZIERS, TAPS } from "../lib/motion";
 import {
   COMPARE_COLORS,
   computeAbsoluteBarPercent,
@@ -9,7 +9,7 @@ import {
   formatCanonicalRank,
   formatColValue,
 } from "../lib/leaderboard";
-import { LiquidGlassSurface } from "./LiquidGlassSurface";
+import { GlassModal } from "./GlassModal";
 
 function wrapRadarLabel(ctx, label, maxWidth) {
   if (ctx.measureText(label).width <= maxWidth) return [label];
@@ -219,25 +219,15 @@ export function CompareModal({
   };
 
   return (
-    <AnimatePresence>
-      {open && computed && (
-        <motion.div
-          key="compare-modal"
-          id="compare-modal"
-          className="modal-backdrop"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="compare-modal-title"
-          {...OVERLAY_MOTION.scrim}
-          onClick={(e) => {
-            if (e.target === e.currentTarget) onClose();
-          }}
-        >
-          <motion.div
-            className="modal-card-wrap modal-wide"
-            {...OVERLAY_MOTION.modal}
-          >
-            <LiquidGlassSurface variant="modal" className="modal-card">
+    <GlassModal
+      open={Boolean(open && computed)}
+      id="compare-modal"
+      ariaLabelledBy="compare-modal-title"
+      sizeClass="modal-wide"
+      onClose={onClose}
+    >
+      {computed && (
+        <>
               <div className="modal-head">
                 <h2 id="compare-modal-title" className="modal-heading">
                   多维对比
@@ -358,10 +348,8 @@ export function CompareModal({
                   </div>
                 </div>
               </div>
-            </LiquidGlassSurface>
-          </motion.div>
-        </motion.div>
+        </>
       )}
-    </AnimatePresence>
+    </GlassModal>
   );
 }

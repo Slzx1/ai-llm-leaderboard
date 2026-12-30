@@ -1,66 +1,91 @@
 import BezierEasing from "bezier-easing";
 
 /* =========================================================
-   Single Source of Truth: Global 120fps Physics & Motion System
-   Adjusting any curve or preset here updates every surface,
-   collapsible, pill, modal, drawer, and chart app-wide.
+   Unified 120fps Motion & Easing System (ModelRank)
+   Calibrated for locked 120Hz GPU compositor responsiveness
+   across Desktop Chromium and Android WebView.
    ========================================================= */
 
-export const APPLE_EASE = [0.22, 1, 0.36, 1];
-export const SHEET_EASE = [0.32, 0.72, 0, 1];
+export const CURVES = {
+  /** Silky exponential deceleration (Apple / Motion signature feel) */
+  expoOut: [0.16, 1, 0.3, 1],
+  /** Fast initial response with long, smooth deceleration */
+  emphasizedDecel: [0.05, 0.7, 0.1, 1],
+  /** Balanced spatial curve for layout and state changes */
+  standard: [0.2, 0, 0, 1],
+  /** Spatial scene cross-slide curve: smooth ramp-up with unhurried 120Hz landing */
+  scene: [0.22, 0.06, 0.12, 1],
+  /** Crisp exit that never lingers */
+  exit: [0.3, 0, 0.8, 0.15],
+  /** Gentle organic curve for subtle transitions */
+  smooth: [0.22, 1, 0.36, 1],
+};
+
+export const APPLE_EASE = CURVES.expoOut;
+
+export const CSS_EASE = {
+  expoOut: `cubic-bezier(${CURVES.expoOut.join(", ")})`,
+  emphasizedDecel: `cubic-bezier(${CURVES.emphasizedDecel.join(", ")})`,
+  standard: `cubic-bezier(${CURVES.standard.join(", ")})`,
+  scene: `cubic-bezier(${CURVES.scene.join(", ")})`,
+  exit: `cubic-bezier(${CURVES.exit.join(", ")})`,
+  smooth: `cubic-bezier(${CURVES.smooth.join(", ")})`,
+};
 
 export const SPRINGS = {
-  // Sliding tab / segmented / vendor / card capsules
-  pill: { type: "spring", visualDuration: 0.34, bounce: 0.12 },
-  // Floating islands (Dynamic Island toast, Compare Dock)
-  island: { type: "spring", visualDuration: 0.38, bounce: 0.14 },
-  // Modals: silky scale-in lift with soft settle
-  modal: { type: "spring", visualDuration: 0.34, bounce: 0.08 },
-  // Slide-over detail sheet: immediate lift-off + feather-soft landing
-  drawer: { type: "spring", visualDuration: 0.4, bounce: 0.04 },
-  // Table row FLIP reordering on sort/filter
-  row: { type: "spring", visualDuration: 0.32, bounce: 0.04 },
-  // Small micro-badges & rotating chevrons
-  pop: { type: "spring", visualDuration: 0.26, bounce: 0.22 },
-  // Toggle switch thumb
-  toggle: { type: "spring", visualDuration: 0.3, bounce: 0.18 },
-  // Tactile tap release
-  tap: { type: "spring", stiffness: 520, damping: 32, mass: 0.7 },
+  /** Topbar nav capsule & segmented sliders: unhurried glide synced with 420ms scene cross-slide */
+  pill: { type: "spring", stiffness: 215, damping: 25, mass: 1.05 },
+  /** Floating islands (Dynamic Island toast, Compare Dock) */
+  island: { type: "spring", stiffness: 260, damping: 28, mass: 0.95 },
+  /** Modals: crisp hydraulic scale-in with zero cheap wobble */
+  modal: { type: "spring", stiffness: 270, damping: 30, mass: 0.95 },
+  /** Slide-over detail drawer: smooth hydraulic glide with zero overshoot */
+  drawer: { type: "spring", stiffness: 260, damping: 32, mass: 0.95 },
+  /** Table row GPU FLIP reorder on sort */
+  row: { type: "spring", stiffness: 260, damping: 28, mass: 1.0 },
+  /** Tactile switch thumb, chevrons, check badges */
+  pop: { type: "spring", stiffness: 330, damping: 22, mass: 0.8 },
+  toggle: { type: "spring", stiffness: 330, damping: 22, mass: 0.8 },
+  tap: { type: "spring", stiffness: 380, damping: 24, mass: 0.78 },
 };
 
 export const TRANSITIONS = {
-  // Data bars (GPU scaleX): smooth exponential ease-out
-  bar: { duration: 0.5, ease: APPLE_EASE },
-  // View / track directional content glide
-  view: { duration: 0.28, ease: APPLE_EASE },
-  // Universal collapse / expand curve (Apple iOS sheet curve: smooth finish, zero stall)
-  collapse: { duration: 0.32, ease: SHEET_EASE },
-  // Backdrop scrim fade (GPU opacity only)
-  scrim: { duration: 0.22, ease: APPLE_EASE },
-  // Crisp asymmetric exit for overlays
-  exitFast: { duration: 0.17, ease: SHEET_EASE },
+  bar: { duration: 0.52, ease: CURVES.expoOut },
+  view: { duration: 0.36, ease: CURVES.scene },
+  collapse: { duration: 0.36, ease: CURVES.expoOut },
+  scrim: { duration: 0.24, ease: CURVES.expoOut },
+  exitFast: { duration: 0.18, ease: CURVES.exit },
 };
 
 export const TAPS = {
-  button: { scale: 0.975, transition: SPRINGS.tap },
-  icon: { scale: 0.93, transition: SPRINGS.tap },
-  chip: { scale: 0.97, transition: SPRINGS.tap },
-  node: { scale: 0.94, transition: SPRINGS.tap },
+  button: { scale: 0.96, transition: SPRINGS.tap },
+  icon: { scale: 0.9, transition: SPRINGS.tap },
+  chip: { scale: 0.95, transition: SPRINGS.tap },
+  node: { scale: 0.92, transition: SPRINGS.tap },
 };
 
-// Unified overlay motion specs — NEVER uses filter or will-change: opacity
-// so child LiquidGlassSurface backdrop-filter always composites cleanly!
+/** Shared timing props for @number-flow/react so digit rolls feel silky at 120Hz */
+export const NUMBER_FLOW_TIMING = {
+  transformTiming: { duration: 620, easing: CSS_EASE.expoOut },
+  spinTiming: { duration: 660, easing: CSS_EASE.expoOut },
+  opacityTiming: { duration: 300, easing: CSS_EASE.standard },
+};
+
+/**
+ * Unified overlay motion specs — NEVER sets filter or will-change: opacity on glass ancestors.
+ * Scrim is always a sibling of panel so backdrop-filter composites live on every frame.
+ */
 export const OVERLAY_MOTION = {
   scrim: {
     initial: { opacity: 0 },
     animate: { opacity: 1 },
-    exit: { opacity: 0, transition: TRANSITIONS.exitFast },
+    exit: { opacity: 0 },
     transition: TRANSITIONS.scrim,
   },
   modal: {
-    initial: { opacity: 0, scale: 0.96, y: 12 },
+    initial: { opacity: 0, scale: 0.95, y: 14 },
     animate: { opacity: 1, scale: 1, y: 0 },
-    exit: { opacity: 0, scale: 0.97, y: 6, transition: TRANSITIONS.exitFast },
+    exit: { opacity: 0, scale: 0.97, y: 8, transition: TRANSITIONS.exitFast },
     transition: SPRINGS.modal,
   },
   drawer: {
@@ -70,21 +95,25 @@ export const OVERLAY_MOTION = {
     transition: SPRINGS.drawer,
   },
   dock: {
-    initial: { y: 76, opacity: 0, scale: 0.96 },
+    initial: { y: 80, opacity: 0, scale: 0.94 },
     animate: { y: 0, opacity: 1, scale: 1 },
-    exit: { y: 68, opacity: 0, scale: 0.96, transition: TRANSITIONS.exitFast },
+    exit: { y: 64, opacity: 0, scale: 0.96, transition: TRANSITIONS.exitFast },
     transition: SPRINGS.island,
   },
   toast: {
-    initial: { opacity: 0, y: -12, scale: 0.86 },
+    initial: { opacity: 0, y: -18, scale: 0.92 },
     animate: { opacity: 1, y: 0, scale: 1 },
-    exit: { opacity: 0, y: -10, scale: 0.88, transition: TRANSITIONS.exitFast },
-    transition: SPRINGS.island,
+    exit: { opacity: 0, y: -12, scale: 0.95, transition: TRANSITIONS.exitFast },
+    transition: {
+      opacity: { duration: 0.2, ease: CURVES.scene },
+      y: SPRINGS.pop,
+      scale: SPRINGS.pop,
+    },
   },
 };
 
 export const BEZIERS = {
-  chartMorph: BezierEasing(0.22, 1, 0.36, 1),
-  radarSweep: BezierEasing(0.16, 1, 0.3, 1),
-  smoothOut: BezierEasing(0.2, 0.8, 0.2, 1),
+  chartMorph: BezierEasing(...CURVES.expoOut),
+  radarSweep: BezierEasing(...CURVES.expoOut),
+  smoothOut: BezierEasing(...CURVES.smooth),
 };

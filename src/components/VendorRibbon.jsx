@@ -12,6 +12,8 @@ const COLLAPSED_HEIGHT = 31;
  * - Native horizontal touch scroll when collapsed, wrapped grid when expanded
  */
 export function VendorRibbon({
+  id = "vendor-ribbon",
+  layoutId = "vendor-active-pill",
   data,
   sortedVendors,
   vendor,
@@ -56,7 +58,7 @@ export function VendorRibbon({
     >
       <div
         ref={trackRef}
-        id="vendor-ribbon"
+        id={id}
         className={`vendor-ribbon${expanded ? " is-expanded" : ""}`}
         aria-label="厂商筛选"
       >
@@ -71,7 +73,7 @@ export function VendorRibbon({
         >
           {vendor === "all" && (
             <motion.span
-              layoutId="vendor-active-pill"
+              layoutId={layoutId}
               className="vendor-pill-bg"
               transition={SPRINGS.pill}
               aria-hidden="true"
@@ -130,7 +132,7 @@ export function VendorRibbon({
             >
               {isActive && (
                 <motion.span
-                  layoutId="vendor-active-pill"
+                  layoutId={layoutId}
                   className="vendor-pill-bg"
                   transition={SPRINGS.pill}
                   aria-hidden="true"

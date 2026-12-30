@@ -1,8 +1,8 @@
 import React from "react";
-import { AnimatePresence, motion } from "motion/react";
-import { OVERLAY_MOTION, TAPS } from "../lib/motion";
+import { motion } from "motion/react";
+import { TAPS } from "../lib/motion";
 import { REPO_URL, formatDateTimeLocal, getConfiguredEdgeApi } from "../lib/leaderboard";
-import { LiquidGlassSurface } from "./LiquidGlassSurface";
+import { GlassModal } from "./GlassModal";
 
 export function SourcesModal({ open, data, swrSource, onClose }) {
   const meta = data?.meta;
@@ -10,88 +10,74 @@ export function SourcesModal({ open, data, swrSource, onClose }) {
   const edgeApi = getConfiguredEdgeApi();
 
   return (
-    <AnimatePresence>
-      {open && meta && (
-        <motion.div
-          key="sources-modal"
-          id="sources-modal"
-          className="modal-backdrop"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="sources-modal-title"
-          {...OVERLAY_MOTION.scrim}
-          onClick={(e) => {
-            if (e.target === e.currentTarget) onClose();
-          }}
-        >
-          <motion.div
-            className="modal-card-wrap modal-narrow"
-            {...OVERLAY_MOTION.modal}
-          >
-            <LiquidGlassSurface variant="modal" className="modal-card">
-              <div className="modal-head">
-                <h2 id="sources-modal-title" className="modal-heading">
-                  数据源
-                </h2>
-                <motion.button
-                  id="sources-modal-close"
-                  type="button"
-                  className="icon-btn icon-btn-sm"
-                  aria-label="关闭"
-                  whileTap={TAPS.icon}
-                  onClick={onClose}
-                >
-                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-                    <path d="M18 6L6 18M6 6l12 12" />
-                  </svg>
-                </motion.button>
-              </div>
+    <GlassModal
+      open={Boolean(open && meta)}
+      id="sources-modal"
+      ariaLabelledBy="sources-modal-title"
+      sizeClass="modal-narrow"
+      onClose={onClose}
+    >
+      {meta && (
+        <>
+          <div className="modal-head">
+            <h2 id="sources-modal-title" className="modal-heading">
+              数据源
+            </h2>
+            <motion.button
+              id="sources-modal-close"
+              type="button"
+              className="icon-btn icon-btn-sm"
+              aria-label="关闭"
+              whileTap={TAPS.icon}
+              onClick={onClose}
+            >
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+                <path d="M18 6L6 18M6 6l12 12" />
+              </svg>
+            </motion.button>
+          </div>
 
-              <div className="modal-body">
-                <div className="source-list">
-                  <div className="source-card">
-                    <div className="source-card-head">
-                      <span className="source-card-title">SWR 同步</span>
-                      <span className="source-card-meta">
-                        {swrSource || "Cache"} · {hash}
-                      </span>
-                    </div>
-                    <p className="source-card-desc">
-                      更新于 {formatDateTimeLocal(meta.generatedAt)}
-                      {edgeApi ? ` · ${edgeApi}` : ""}
-                    </p>
-                    <div className="source-card-links">
-                      <a href={`${REPO_URL}/actions`} target="_blank" rel="noopener noreferrer">
-                        Actions 日志 ↗
-                      </a>
-                    </div>
-                  </div>
-
-                  {(meta.sources || []).map((s) => (
-                    <div className="source-card" key={s.id || s.name}>
-                      <div className="source-card-head">
-                        <span className="source-card-title">{s.name}</span>
-                        <span className="source-card-meta">
-                          {s.publishDate || Object.values(s.publishDates || {})[0] || ""}
-                        </span>
-                      </div>
-                      <p className="source-card-desc">{s.description}</p>
-                      <div className="source-card-links">
-                        <a href={s.url} target="_blank" rel="noopener noreferrer">
-                          官网 ↗
-                        </a>
-                        <a href={s.datasetUrl} target="_blank" rel="noopener noreferrer">
-                          数据集 ↗
-                        </a>
-                      </div>
-                    </div>
-                  ))}
+          <div className="modal-body">
+            <div id="sources-modal-body" className="sources-list">
+              <div className="sources-meta-grid">
+                <div className="sources-kv">
+                  <span>同步时间</span>
+                  <strong className="mono">{formatDateTimeLocal(meta.generatedAt)}</strong>
+                </div>
+                <div className="sources-kv">
+                  <span>数据版本</span>
+                  <strong className="mono">{hash}</strong>
+                </div>
+                <div className="sources-kv">
+                  <span>当前通道</span>
+                  <strong className="mono">{swrSource || (edgeApi ? "Edge" : "Static")}</strong>
+                </div>
+                <div className="sources-kv">
+                  <span>代码仓库</span>
+                  <a href={REPO_URL} target="_blank" rel="noopener noreferrer">
+                    GitHub ↗
+                  </a>
                 </div>
               </div>
-            </LiquidGlassSurface>
-          </motion.div>
-        </motion.div>
+
+              {(meta.sources || []).map((s) => (
+                <div className="source-row" key={s.id}>
+                  <div>
+                    <div className="source-row-name">{s.name}</div>
+                    <div className="source-row-sub">
+                      {s.methodology || ""}
+                      {s.license ? ` · ${s.license}` : ""}
+                    </div>
+                  </div>
+                  <a className="btn btn-secondary btn-xs" href={s.url} target="_blank" rel="noopener noreferrer">
+                    官网 ↗
+                  </a>
+                </div>
+              ))}
+            </div>
+          </div>
+        </>
       )}
-    </AnimatePresence>
+    </GlassModal>
   );
 }

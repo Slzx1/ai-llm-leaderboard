@@ -609,8 +609,9 @@ button:focus-visible, a:focus-visible, [role="tab"]:focus-visible, select:focus-
   justify-content: center;
 }
 
-/* ---------- Main Container ---------- */
+/* ---------- Main Container & Keep-Alive GPU Tab Scenes ---------- */
 .main-content {
+  position: relative;
   flex: 1;
   width: 100%;
   max-width: var(--container);
@@ -619,6 +620,61 @@ button:focus-visible, a:focus-visible, [role="tab"]:focus-visible, select:focus-
   display: flex;
   flex-direction: column;
   gap: 12px;
+  overflow-x: clip;
+}
+
+.tab-pane {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+}
+
+.tab-pane.is-active {
+  position: relative;
+  z-index: 2;
+}
+
+.tab-pane.is-entering {
+  will-change: transform, opacity;
+}
+
+.tab-pane.is-entering-from-right {
+  animation: tabSceneEnterFromRight 0.42s cubic-bezier(0.22, 0.06, 0.12, 1);
+}
+
+.tab-pane.is-entering-from-left {
+  animation: tabSceneEnterFromLeft 0.42s cubic-bezier(0.22, 0.06, 0.12, 1);
+}
+
+.tab-pane.is-exiting {
+  position: absolute;
+  top: calc(18px - var(--exit-scroll-offset, 0px));
+  left: 20px;
+  right: 20px;
+  z-index: 1;
+  pointer-events: none;
+  will-change: transform, opacity;
+}
+
+.tab-pane.is-exiting-to-left {
+  animation: tabSceneExitToLeft 0.28s cubic-bezier(0.22, 0.06, 0.12, 1) forwards;
+}
+
+.tab-pane.is-exiting-to-right {
+  animation: tabSceneExitToRight 0.28s cubic-bezier(0.22, 0.06, 0.12, 1) forwards;
+}
+
+.tab-pane.is-hidden {
+  display: none;
+}
+
+.tab-stage {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  flex: 1;
+  min-width: 0;
 }
 
 .top-controls-stack,
@@ -1947,7 +2003,9 @@ button:focus-visible, a:focus-visible, [role="tab"]:focus-visible, select:focus-
   width: 100%;
 }
 
-/* ---------- Floating Liquid Glass Compare Dock ---------- */
+/* ---------- Floating Liquid Glass Compare Dock ----------
+ * IMPORTANT: Never apply transform/filter/opacity/will-change to .compare-dock-wrap,
+ * otherwise Chromium creates a Backdrop Root that breaks backdrop-filter on .compare-dock-glass. */
 .compare-dock-wrap {
   position: fixed;
   left: 0;
@@ -1960,9 +2018,16 @@ button:focus-visible, a:focus-visible, [role="tab"]:focus-visible, select:focus-
   pointer-events: none;
 }
 
+.compare-dock-motion {
+  display: flex;
+  justify-content: center;
+  max-width: min(860px, 100%);
+  pointer-events: none;
+}
+
 .compare-dock-glass {
   pointer-events: auto;
-  max-width: min(860px, 100%);
+  max-width: 100%;
   border-radius: var(--radius-pill);
   border: 1px solid var(--lg-rim-border);
   box-shadow: var(--lg-inner-glow), var(--shadow-modal);
@@ -2044,14 +2109,13 @@ button:focus-visible, a:focus-visible, [role="tab"]:focus-visible, select:focus-
   flex-shrink: 0;
 }
 
-/* ---------- Liquid Glass Modals ---------- */
+/* ---------- Liquid Glass Modals (HHU-Pocket Sibling Scrim Architecture) ----------
+ * Neutral .modal-backdrop carries ZERO opacity/transform/will-change so sibling
+ * .modal-scrim and .modal-card-wrap BOTH composite live hardware backdrop-filter blur. */
 .modal-backdrop {
   position: fixed;
   inset: 0;
   z-index: 80;
-  background: rgba(15, 23, 42, 0.4);
-  backdrop-filter: blur(5px);
-  -webkit-backdrop-filter: blur(5px);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -2059,7 +2123,23 @@ button:focus-visible, a:focus-visible, [role="tab"]:focus-visible, select:focus-
   overscroll-behavior: contain;
 }
 
+.modal-scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  background: rgba(15, 23, 42, 0.36);
+  -webkit-backdrop-filter: blur(10px) saturate(125%);
+  backdrop-filter: blur(10px) saturate(125%);
+  pointer-events: none;
+}
+
+[data-theme="dark"] .modal-scrim {
+  background: rgba(5, 8, 15, 0.56);
+}
+
 .modal-card-wrap {
+  position: relative;
+  z-index: 1;
   width: 100%;
   max-height: min(88vh, 840px);
   display: flex;
@@ -2527,6 +2607,57 @@ button:focus-visible, a:focus-visible, [role="tab"]:focus-visible, select:focus-
   to { opacity: 1; transform: translateY(0); }
 }
 
+@keyframes tabSceneEnterFromRight {
+  from {
+    opacity: 0;
+    transform: translate3d(26px, 0, 0) scale(0.988);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes tabSceneEnterFromLeft {
+  from {
+    opacity: 0;
+    transform: translate3d(-26px, 0, 0) scale(0.988);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes tabSceneExitToLeft {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(-22px, 0, 0) scale(0.986);
+  }
+}
+
+@keyframes tabSceneExitToRight {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(22px, 0, 0) scale(0.986);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tab-pane.is-entering,
+  .tab-pane.is-exiting {
+    animation: none;
+  }
+}
+
 /* ---------- Responsive: Tablet & Small Desktop ---------- */
 @media (max-width: 900px) {
   .search-card {
@@ -2582,6 +2713,16 @@ button:focus-visible, a:focus-visible, [role="tab"]:focus-visible, select:focus-
 
   .main-content {
     padding: 12px 10px calc(36px + var(--safe-bottom, env(safe-area-inset-bottom, 0px)));
+    gap: 9px;
+  }
+
+  .tab-pane.is-exiting {
+    top: calc(12px - var(--exit-scroll-offset, 0px));
+    left: 10px;
+    right: 10px;
+  }
+
+  .tab-stage {
     gap: 9px;
   }
 
@@ -2793,6 +2934,11 @@ button:focus-visible, a:focus-visible, [role="tab"]:focus-visible, select:focus-
 
   .compare-dock-wrap {
     padding: 0 10px;
+  }
+
+  .compare-dock-motion {
+    width: 100%;
+    max-width: 100%;
   }
 
   .compare-dock-glass {

@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { LayoutGroup, motion } from "motion/react";
 import NumberFlow, { NumberFlowGroup } from "@number-flow/react";
-import { SPRINGS, TAPS, TRANSITIONS } from "../lib/motion";
+import { NUMBER_FLOW_TIMING, SPRINGS, TAPS, TRANSITIONS } from "../lib/motion";
 import {
   PAGE_STEP,
   computeAbsoluteBarPercent,
@@ -13,6 +13,7 @@ import {
 import { VendorIcon } from "./VendorIcon";
 
 export function LeaderboardTable({
+  isActive = true,
   data,
   track,
   trackDirection = 1,
@@ -81,12 +82,12 @@ export function LeaderboardTable({
         <LayoutGroup id={`table-${track.id}`}>
           <motion.div
             key={track.id}
-            initial={trackDirection === 0 ? { opacity: 0.72 } : { opacity: 0, x: trackDirection * 16 }}
+            initial={trackDirection === 0 ? false : { opacity: 0, x: trackDirection * 16 }}
             animate={{ opacity: 1, x: 0 }}
             transition={TRANSITIONS.view}
           >
-            <table className="lb-table" id="leaderboard-table">
-              <thead id="table-head">
+            <table className="lb-table" id={isActive ? "leaderboard-table" : undefined}>
+              <thead id={isActive ? "table-head" : undefined}>
                 <tr>
                   <th className="col-check" title="勾选最多 4 款对比" />
                   <th className="col-rank">#</th>
@@ -119,7 +120,7 @@ export function LeaderboardTable({
                 </tr>
               </thead>
 
-              <tbody id="table-body">
+              <tbody id={isActive ? "table-body" : undefined}>
                 {slice.length === 0 ? (
                   <tr>
                     <td colSpan={cols.length + (hasVotes ? 4 : 3)} className="empty-state">
@@ -245,10 +246,11 @@ export function LeaderboardTable({
         </LayoutGroup>
       </div>
 
-      <div id="table-footer" className="table-footer">
+      <div id={isActive ? "table-footer" : undefined} className="table-footer">
         <NumberFlowGroup>
           <span className="mono">
-            <NumberFlow value={slice.length} /> / <NumberFlow value={models.length} />
+            <NumberFlow value={slice.length} {...NUMBER_FLOW_TIMING} willChange /> /{" "}
+            <NumberFlow value={models.length} {...NUMBER_FLOW_TIMING} willChange />
           </span>
         </NumberFlowGroup>
         {remaining > 0 && (

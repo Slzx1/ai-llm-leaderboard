@@ -1,7 +1,7 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import NumberFlow, { NumberFlowGroup } from "@number-flow/react";
-import { APPLE_EASE, BEZIERS, SPRINGS, TAPS } from "../lib/motion";
+import { APPLE_EASE, BEZIERS, NUMBER_FLOW_TIMING, SPRINGS, TAPS } from "../lib/motion";
 import {
   PARETO_MODES,
   formatAxisTick,
@@ -445,14 +445,18 @@ export function ParetoChart({
             <span className="pareto-legend-item">
               <span className="pareto-line-sample" />
               <strong className="mono">
-                <NumberFlow value={layout.frontier.length} />
+                <NumberFlow value={layout.frontier.length} {...NUMBER_FLOW_TIMING} willChange />
               </strong>{" "}
               前沿
             </span>
             <span className="pareto-legend-item">
               <span className="pareto-dot-sample" />
               <span className="mono">
-                <NumberFlow value={Math.max(0, layout.valid.length - layout.frontier.length)} />
+                <NumberFlow
+                  value={Math.max(0, layout.valid.length - layout.frontier.length)}
+                  {...NUMBER_FLOW_TIMING}
+                  willChange
+                />
               </span>{" "}
               候选
             </span>

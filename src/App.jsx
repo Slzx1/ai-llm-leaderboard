@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import NumberFlow, { NumberFlowGroup } from "@number-flow/react";
-import { SPRINGS, TAPS, TRANSITIONS } from "./lib/motion";
+import { SPRINGS, TAPS } from "./lib/motion";
 import {
   PAGE_STEP,
   PARETO_MODES,
@@ -22,7 +21,6 @@ import {
   getGlobalTierBaseline,
   getNavGroupForTrack,
   getNavGroupTracks,
-  getNumberFlowProps,
   getVendor,
   niceLinearTicks,
   niceLogTicks,
@@ -35,18 +33,13 @@ import {
 } from "./lib/leaderboard";
 import { LiquidGlassSurface } from "./components/LiquidGlassSurface";
 import { SlidingSegmented } from "./components/SlidingSegmented";
-import { SpringToggleChip } from "./components/SpringToggleChip";
 import { DynamicIslandToast } from "./components/DynamicIslandToast";
-import { VendorIcon } from "./components/VendorIcon";
-import { ParetoChart } from "./components/ParetoChart";
-import { LeaderboardTable } from "./components/LeaderboardTable";
 import { ModelDetailDrawer } from "./components/ModelDetailDrawer";
 import { CompareDock } from "./components/CompareDock";
 import { CompareModal } from "./components/CompareModal";
 import { ExportModal } from "./components/ExportModal";
 import { SourcesModal } from "./components/SourcesModal";
-import { VendorRibbon } from "./components/VendorRibbon";
-import { FluidCollapse } from "./components/FluidCollapse";
+import { TabScenePane } from "./components/TabScenePane";
 
 const THEME_STORAGE_KEY = "modelrank_theme_mode";
 const THEME_MODES = ["auto", "light", "dark"];
@@ -60,12 +53,6 @@ const PRIMARY_NAV_ITEMS = [
   { value: "index", label: "榜单" },
   { value: "pareto", label: "帕累托" },
   { value: "arena", label: "盲测" },
-];
-
-const LICENSE_ITEMS = [
-  { value: "all", label: "全部" },
-  { value: "open", label: "开源" },
-  { value: "closed", label: "闭源" },
 ];
 
 function getInitialThemeMode() {
@@ -310,19 +297,27 @@ export default function App() {
     [activeTrack, data]
   );
 
-  const subTrackItems = useMemo(() => {
-    if (!data) return [];
-    const ids = getNavGroupTracks(navGroup, data);
-    return ids.map((id) => {
-      const t = data.tracks[id];
-      const cnt = t.supportsReleaseDedup
-        ? new Set(t.models.map((m) => m.releaseSlug || m.name)).size
-        : t.models.length;
-      return { value: id, label: t.shortName, count: cnt };
-    });
-  }, [data, navGroup]);
-
   const [trackDirection, setTrackDirection] = useState(1);
+  const [mountedGroups, setMountedGroups] = useState({ index: true, pareto: false, arena: false });
+  const [sceneTransition, setSceneTransition] = useState({
+    dir: 1,
+    exiting: null,
+    exitOffset: 0,
+  });
+  const scrollPositionsRef = useRef({ index: 0, pareto: 0, arena: 0 });
+  const sceneTimerRef = useRef(null);
+
+  useEffect(() => {
+    return () => {
+      if (sceneTimerRef.current !== null) window.clearTimeout(sceneTimerRef.current);
+    };
+  }, []);
+
+  // Ensure whichever primary group is active on initial load (e.g. URL #aa_pareto) is mounted
+  useEffect(() => {
+    setMountedGroups((prev) => (prev[navGroup] ? prev : { ...prev, [navGroup]: true }));
+  }, [navGroup]);
+
   const [isMobileViewport, setIsMobileViewport] = useState(() =>
     typeof window !== "undefined" && window.matchMedia
       ? window.matchMedia("(max-width: 640px)").matches
@@ -348,12 +343,31 @@ export default function App() {
       const t = data.tracks[nextId];
       const prevGrp = activeTrack ? getNavGroupForTrack(activeTrack.id, data) : navGroup;
       const nextGrp = getNavGroupForTrack(nextId, data);
-      if (prevGrp === "pareto" || nextGrp === "pareto") {
-        // Keep Pareto enter/exit purely vertical without conflicting horizontal table slide
-        setTrackDirection(0);
-      } else if (prevGrp !== nextGrp) {
+
+      if (prevGrp !== nextGrp) {
         const order = ["index", "pareto", "arena"];
-        setTrackDirection(order.indexOf(nextGrp) >= order.indexOf(prevGrp) ? 1 : -1);
+        const dir = order.indexOf(nextGrp) >= order.indexOf(prevGrp) ? 1 : -1;
+        setMountedGroups((prev) => (prev[nextGrp] ? prev : { ...prev, [nextGrp]: true }));
+        const prevScroll = typeof window !== "undefined" ? window.scrollY : 0;
+        scrollPositionsRef.current[prevGrp] = prevScroll;
+        const nextScroll = scrollPositionsRef.current[nextGrp] ?? 0;
+
+        setSceneTransition({
+          dir,
+          exiting: prevGrp,
+          exitOffset: prevScroll - nextScroll,
+        });
+        // Primary tab scene handles the GPU cross-slide; keep inner table still so motion never doubles
+        setTrackDirection(0);
+
+        if (typeof window !== "undefined") {
+          window.scrollTo(0, nextScroll);
+          if (sceneTimerRef.current !== null) window.clearTimeout(sceneTimerRef.current);
+          sceneTimerRef.current = window.setTimeout(() => {
+            setSceneTransition((prev) => ({ ...prev, exiting: null, exitOffset: 0 }));
+            sceneTimerRef.current = null;
+          }, 440);
+        }
       } else {
         const ids = getNavGroupTracks(nextGrp, data);
         const prevIdx = activeTrack ? ids.indexOf(activeTrack.id) : -1;
@@ -362,6 +376,7 @@ export default function App() {
           setTrackDirection(nextIdx > prevIdx ? 1 : -1);
         }
       }
+
       setTrackId(nextId);
       setLastTrackByGroup((prev) => ({ ...prev, [nextGrp]: nextId }));
       const primary = t.columns[0];
@@ -374,6 +389,19 @@ export default function App() {
     },
     [data, activeTrack, navGroup]
   );
+
+  const getTabPaneClass = (grp) => {
+    if (grp === navGroup) {
+      if (sceneTransition.exiting !== null) {
+        return `tab-pane is-active is-entering ${sceneTransition.dir > 0 ? "is-entering-from-right" : "is-entering-from-left"}`;
+      }
+      return "tab-pane is-active";
+    }
+    if (grp === sceneTransition.exiting) {
+      return `tab-pane is-exiting ${sceneTransition.dir > 0 ? "is-exiting-to-left" : "is-exiting-to-right"}`;
+    }
+    return "tab-pane is-hidden";
+  };
 
   const switchNavGroup = useCallback(
     (group) => {
@@ -429,39 +457,7 @@ export default function App() {
     }
   }, [vendor, sortedVendors]);
 
-  // Filtered & sorted models + Pareto frontier
-  const canPareto = supportsPareto(activeTrack);
   const activeParetoModeKey = activeTrack?.isParetoTrack ? paretoMode : "priceBlended";
-
-  const baseModels = useMemo(() => {
-    if (!activeTrack || !data) return [];
-    return filterAndSortModels(activeTrack, data, {
-      search,
-      license,
-      vendor,
-      sortKey,
-      sortDir,
-      dedupRelease,
-      flagshipOnly,
-    });
-  }, [activeTrack, data, search, license, vendor, sortKey, sortDir, dedupRelease, flagshipOnly]);
-
-  const pareto = useMemo(() => {
-    if (!canPareto) return null;
-    return computeParetoFrontier(baseModels, activeParetoModeKey);
-  }, [canPareto, baseModels, activeParetoModeKey]);
-
-  const displayModels = useMemo(() => {
-    if (paretoOnly && pareto) {
-      return baseModels.filter((m) => pareto.frontierSet.has(m.id));
-    }
-    return baseModels;
-  }, [baseModels, paretoOnly, pareto]);
-
-  const globalStats = useMemo(() => {
-    if (!activeTrack) return {};
-    return computeColumnStats(activeTrack, getGlobalTierBaseline(activeTrack, dedupRelease));
-  }, [activeTrack, dedupRelease]);
 
   const compareModels = useMemo(() => {
     if (!activeTrack) return [];
@@ -749,26 +745,6 @@ export default function App() {
     }
   };
 
-  // Active mobile filter count badge
-  const activeFilterCount = useMemo(() => {
-    let n = 0;
-    if (license !== "all") n++;
-    if (vendor !== "all") n++;
-    if (paretoOnly && canPareto) n++;
-    if (flagshipOnly) n++;
-    if (activeTrack?.supportsReleaseDedup && !dedupRelease) n++;
-    return n;
-  }, [license, vendor, paretoOnly, canPareto, flagshipOnly, activeTrack, dedupRelease]);
-
-  // Inline telemetry (#1 leader + source link)
-  const topModel = displayModels[0] || null;
-  const activeSortCol = activeTrack?.columns?.find((c) => c.key === sortKey) || activeTrack?.columns?.[0];
-  const topScoreNum = topModel
-    ? sortKey === "votes"
-      ? topModel.votes
-      : topModel.scores?.[activeSortCol?.key]
-    : null;
-  const sourceMeta = data?.meta?.sources?.find((s) => s.id === activeTrack?.source);
   const syncLabel = revalidating
     ? "同步中"
     : data?.meta?.generatedAt
@@ -929,388 +905,106 @@ export default function App() {
           </LiquidGlassSurface>
         </div>
 
-        {/* Main Workspace */}
+        {/* Main Workspace — HHU-Pocket Keep-Alive GPU Cross-Slide Tab Scenes */}
         <main className="main-content">
-          {/* Zero-gap top stack powered by universal FluidCollapse */}
-          <div className="top-controls-stack">
-            <FluidCollapse
-              open={!isMobileViewport || subTrackItems.length > 1}
-              id="subnav-collapse-wrap"
-              className="subnav-collapse-wrap"
-              spaceAfter={isMobileViewport ? 9 : 12}
-            >
-              <div id="subnav-row" className="subnav-row">
-                <AnimatePresence mode="wait" initial={false}>
-                  {subTrackItems.length > 1 && (
-                    <motion.div
-                      key={`subtrack-${navGroup}`}
-                      className="subtrack-scroll"
-                      initial={{ opacity: 0, y: 4 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      exit={{ opacity: 0, y: -4 }}
-                      transition={{ duration: 0.16 }}
-                    >
-                      <SlidingSegmented
-                        id="subtrack-seg"
-                        layoutId={`subtrack-pill-${navGroup}`}
-                        className="subtrack-seg"
-                        role="tablist"
-                        ariaLabel="维度切换"
-                        items={subTrackItems}
-                        value={activeTrack?.id}
-                        onChange={switchTrack}
-                      />
-                    </motion.div>
-                  )}
-                </AnimatePresence>
-
-                <div className="subnav-meta">
-                  <NumberFlowGroup>
-                    <span id="subnav-leader" className="subnav-leader">
-                      {topModel ? (
-                        <>
-                          <span className="leader-rank">#1</span>
-                          <VendorIcon vendor={getVendor(data, topModel.vendor)} size="sm" />
-                          <span className="leader-name" title={topModel.name}>
-                            {topModel.name}
-                          </span>
-                          <span className="leader-score">
-                            {topScoreNum != null ? (
-                              sortKey === "votes" ? (
-                                <NumberFlow value={Number(topScoreNum)} />
-                              ) : (
-                                <NumberFlow value={Number(topScoreNum)} {...getNumberFlowProps(activeSortCol)} />
-                              )
-                            ) : (
-                              "—"
-                            )}
-                          </span>
-                          <span className="leader-sep">·</span>
-                          <span className="leader-count">
-                            <NumberFlow value={displayModels.length} suffix=" 款" />
-                          </span>
-                        </>
-                      ) : (
-                        <span className="leader-count">0 款</span>
-                      )}
-                    </span>
-                  </NumberFlowGroup>
-
-                  {sourceMeta && (
-                    <a
-                      id="subnav-source"
-                      className="source-link"
-                      href={sourceMeta.url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                    >
-                      {sourceMeta.name} ↗
-                    </a>
-                  )}
-                </div>
+          {!data || !activeTrack ? (
+            <section className="surface-card table-card">
+              <div className="empty-state">
+                {loadFailed ? "加载失败，请点击右上角刷新" : "加载中…"}
               </div>
-            </FluidCollapse>
+            </section>
+          ) : (
+            PRIMARY_NAV_ITEMS.map(({ value: grp }) => {
+              if (!mountedGroups[grp]) return null;
+              const isPaneActive = navGroup === grp;
+              const groupTrackIds = getNavGroupTracks(grp, data);
+              const paneTrackId = isPaneActive
+                ? activeTrack.id
+                : groupTrackIds.includes(lastTrackByGroup[grp])
+                  ? lastTrackByGroup[grp]
+                  : groupTrackIds[0];
+              if (!paneTrackId) return null;
 
-            {/* Unified Search & Filter Card */}
-            <section
-              id="toolbar"
-              className={`search-card control-card${mobileFiltersOpen ? " filters-open" : ""}`}
-              aria-label="搜索与筛选"
-            >
-              <div className="search-row">
-                <div className="search-field">
-                  <svg className="search-icon" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                    <circle cx="11" cy="11" r="8" />
-                    <path d="m21 21-4.3-4.3" />
-                  </svg>
-                  <input
-                    ref={searchInputRef}
-                    id="search-input"
-                    className="search-input"
-                    type="search"
-                    placeholder="搜索模型或厂商"
-                    autoComplete="off"
-                    spellCheck={false}
-                    value={search}
-                    onChange={(e) => {
-                      setSearch(e.target.value);
+              const exitStyle =
+                grp === sceneTransition.exiting && sceneTransition.exitOffset !== 0
+                  ? { "--exit-scroll-offset": `${sceneTransition.exitOffset}px` }
+                  : undefined;
+
+              return (
+                <div
+                  key={grp}
+                  className={getTabPaneClass(grp)}
+                  style={exitStyle}
+                  aria-hidden={!isPaneActive}
+                >
+                  <TabScenePane
+                    paneGroup={grp}
+                    isActive={isPaneActive}
+                    data={data}
+                    trackId={paneTrackId}
+                    trackDirection={isPaneActive ? trackDirection : 0}
+                    isMobileViewport={isMobileViewport}
+                    search={search}
+                    license={license}
+                    vendor={vendor}
+                    sortKey={sortKey}
+                    sortDir={sortDir}
+                    dedupRelease={dedupRelease}
+                    flagshipOnly={flagshipOnly}
+                    paretoOnly={paretoOnly}
+                    paretoMode={paretoMode}
+                    paretoScale={paretoScale}
+                    visibleCount={visibleCount}
+                    mobileFiltersOpen={mobileFiltersOpen}
+                    vendorRibbonExpanded={vendorRibbonExpanded}
+                    compareIds={compareIds}
+                    searchInputRef={searchInputRef}
+                    onSwitchTrack={switchTrack}
+                    onSearchChange={(val) => {
+                      setSearch(val);
                       setVisibleCount(PAGE_STEP);
                     }}
-                  />
-                  <AnimatePresence>
-                    {search.length > 0 && (
-                      <motion.button
-                        id="search-clear"
-                        className="field-icon-btn"
-                        type="button"
-                        title="清空"
-                        aria-label="清空"
-                        initial={{ opacity: 0, scale: 0.7 }}
-                        animate={{ opacity: 1, scale: 1 }}
-                        exit={{ opacity: 0, scale: 0.7 }}
-                        transition={SPRINGS.pop}
-                        whileTap={TAPS.icon}
-                        onClick={() => {
-                          setSearch("");
-                          searchInputRef.current?.focus();
-                        }}
-                      >
-                        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-                          <path d="M18 6L6 18M6 6l12 12" />
-                        </svg>
-                      </motion.button>
-                    )}
-                  </AnimatePresence>
-                </div>
-
-                <motion.button
-                  id="btn-mobile-filter"
-                  className="btn btn-secondary btn-sm mobile-filter-btn"
-                  type="button"
-                  aria-expanded={mobileFiltersOpen}
-                  aria-controls="toolbar"
-                  whileTap={TAPS.button}
-                  onClick={() => setMobileFiltersOpen((v) => !v)}
-                >
-                  <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                    <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3" />
-                  </svg>
-                  <span>筛选</span>
-                  <AnimatePresence>
-                    {activeFilterCount > 0 && (
-                      <motion.span
-                        id="mobile-filter-badge"
-                        className="filter-badge"
-                        initial={{ scale: 0.4, opacity: 0 }}
-                        animate={{ scale: 1, opacity: 1 }}
-                        exit={{ scale: 0.4, opacity: 0 }}
-                        transition={SPRINGS.pop}
-                      >
-                        {activeFilterCount}
-                      </motion.span>
-                    )}
-                  </AnimatePresence>
-                </motion.button>
-              </div>
-
-              {isMobileViewport ? (
-                <FluidCollapse
-                  open={mobileFiltersOpen}
-                  id="mobile-filter-drawer"
-                  className="filter-collapse-wrap"
-                  spaceBefore={8}
-                >
-                  <div className="filter-controls is-mobile-animated">
-                    <SlidingSegmented
-                      id="license-seg"
-                      layoutId="license-pill"
-                      items={LICENSE_ITEMS}
-                      value={license}
-                      onChange={(val) => {
-                        setLicense(val);
-                        setVisibleCount(PAGE_STEP);
-                      }}
-                      ariaLabel="许可筛选"
-                    />
-
-                    <select
-                      id="vendor-select"
-                      className="select-input vendor-select"
-                      aria-label="按厂商筛选"
-                      value={vendor}
-                      onChange={(e) => {
-                        setVendor(e.target.value);
-                        setVisibleCount(PAGE_STEP);
-                      }}
-                    >
-                      <option value="all">全部厂商 ({sortedVendors.length})</option>
-                      {sortedVendors.map(([vid, cnt]) => {
-                        const v = getVendor(data, vid);
-                        return (
-                          <option key={vid} value={vid}>
-                            {v.name} ({cnt})
-                          </option>
-                        );
-                      })}
-                    </select>
-
-                    <div className="toggle-group">
-                      <SpringToggleChip
-                        id="pareto-only-wrap"
-                        hidden={!canPareto}
-                        checked={paretoOnly}
-                        onChange={(v) => {
-                          setParetoOnly(v);
-                          setVisibleCount(PAGE_STEP);
-                        }}
-                        label="仅前沿"
-                        title="仅显示当前帕累托前沿模型"
-                      />
-                      <SpringToggleChip
-                        id="dedup-release-wrap"
-                        hidden={!activeTrack?.supportsReleaseDedup}
-                        checked={dedupRelease}
-                        onChange={(v) => {
-                          setDedupRelease(v);
-                          setVisibleCount(PAGE_STEP);
-                        }}
-                        label="去重"
-                        title="同模型不同推理档位仅保留最优"
-                      />
-                      <SpringToggleChip
-                        id="flagship-toggle-wrap"
-                        checked={flagshipOnly}
-                        onChange={(v) => {
-                          setFlagshipOnly(v);
-                          setVisibleCount(PAGE_STEP);
-                        }}
-                        label="各厂最强"
-                        title="每个厂商仅保留排名最高一款"
-                      />
-                    </div>
-                  </div>
-                </FluidCollapse>
-              ) : (
-                <div className="filter-controls">
-                  <SlidingSegmented
-                    id="license-seg"
-                    layoutId="license-pill"
-                    items={LICENSE_ITEMS}
-                    value={license}
-                    onChange={(val) => {
+                    onClearSearch={() => {
+                      setSearch("");
+                      searchInputRef.current?.focus();
+                    }}
+                    onToggleMobileFilters={() => setMobileFiltersOpen((v) => !v)}
+                    onLicenseChange={(val) => {
                       setLicense(val);
                       setVisibleCount(PAGE_STEP);
                     }}
-                    ariaLabel="许可筛选"
-                  />
-
-                  <select
-                    id="vendor-select"
-                    className="select-input vendor-select"
-                    aria-label="按厂商筛选"
-                    value={vendor}
-                    onChange={(e) => {
-                      setVendor(e.target.value);
+                    onVendorChange={(val) => {
+                      setVendor(val);
                       setVisibleCount(PAGE_STEP);
                     }}
-                  >
-                    <option value="all">全部厂商 ({sortedVendors.length})</option>
-                    {sortedVendors.map(([vid, cnt]) => {
-                      const v = getVendor(data, vid);
-                      return (
-                        <option key={vid} value={vid}>
-                          {v.name} ({cnt})
-                        </option>
-                      );
-                    })}
-                  </select>
-
-                  <div className="toggle-group">
-                    <SpringToggleChip
-                      id="pareto-only-wrap"
-                      hidden={!canPareto}
-                      checked={paretoOnly}
-                      onChange={(v) => {
-                        setParetoOnly(v);
-                        setVisibleCount(PAGE_STEP);
-                      }}
-                      label="仅前沿"
-                      title="仅显示当前帕累托前沿模型"
-                    />
-                    <SpringToggleChip
-                      id="dedup-release-wrap"
-                      hidden={!activeTrack?.supportsReleaseDedup}
-                      checked={dedupRelease}
-                      onChange={(v) => {
-                        setDedupRelease(v);
-                        setVisibleCount(PAGE_STEP);
-                      }}
-                      label="去重"
-                      title="同模型不同推理档位仅保留最优"
-                    />
-                    <SpringToggleChip
-                      id="flagship-toggle-wrap"
-                      checked={flagshipOnly}
-                      onChange={(v) => {
-                        setFlagshipOnly(v);
-                        setVisibleCount(PAGE_STEP);
-                      }}
-                      label="各厂最强"
-                      title="每个厂商仅保留排名最高一款"
-                    />
-                  </div>
+                    onToggleParetoOnly={(v) => {
+                      setParetoOnly(v);
+                      setVisibleCount(PAGE_STEP);
+                    }}
+                    onToggleDedup={(v) => {
+                      setDedupRelease(v);
+                      setVisibleCount(PAGE_STEP);
+                    }}
+                    onToggleFlagship={(v) => {
+                      setFlagshipOnly(v);
+                      setVisibleCount(PAGE_STEP);
+                    }}
+                    onToggleVendorRibbon={() => setVendorRibbonExpanded((e) => !e)}
+                    onParetoModeChange={(nextMode) => {
+                      setParetoMode(nextMode);
+                      setParetoScale(PARETO_MODES[nextMode].defaultScale);
+                    }}
+                    onParetoScaleChange={setParetoScale}
+                    onSort={handleSort}
+                    onToggleCompare={toggleCompare}
+                    onOpenDrawer={setDrawerModelId}
+                    onLoadMore={() => setVisibleCount((c) => c + PAGE_STEP)}
+                    onLoadAll={(total) => setVisibleCount(total)}
+                  />
                 </div>
-              )}
-            </section>
-          </div>
-
-          {/* Dynamic Official-Logo Vendor Ribbon with Smooth Expand/Collapse + FLIP Reflow */}
-          {activeTrack && (
-            <VendorRibbon
-              data={data}
-              sortedVendors={sortedVendors}
-              vendor={vendor}
-              expanded={vendorRibbonExpanded}
-              onSelectVendor={(vid) => {
-                setVendor(vid);
-                setVisibleCount(PAGE_STEP);
-              }}
-              onToggleExpanded={() => setVendorRibbonExpanded((e) => !e)}
-            />
+              );
+            })
           )}
-
-          {/* Zero-gap stack powered by universal FluidCollapse */}
-          <div className="content-stack">
-            <FluidCollapse
-              open={Boolean(activeTrack?.isParetoTrack && pareto)}
-              id="pareto-stage-reveal"
-              className="pareto-reveal-wrap"
-              spaceAfter={isMobileViewport ? 9 : 12}
-            >
-              {pareto && (
-                <ParetoChart
-                  data={data}
-                  pareto={pareto}
-                  paretoMode={paretoMode}
-                  paretoScale={paretoScale}
-                  paretoOnly={paretoOnly}
-                  onModeChange={(nextMode) => {
-                    setParetoMode(nextMode);
-                    setParetoScale(PARETO_MODES[nextMode].defaultScale);
-                  }}
-                  onScaleChange={setParetoScale}
-                  onSelectModel={setDrawerModelId}
-                />
-              )}
-            </FluidCollapse>
-
-            {/* Leaderboard Table */}
-            {activeTrack ? (
-              <LeaderboardTable
-                data={data}
-                track={activeTrack}
-                trackDirection={trackDirection}
-                models={displayModels}
-                visibleCount={visibleCount}
-                globalStats={globalStats}
-                paretoFrontierSet={pareto?.frontierSet || null}
-                sortKey={sortKey}
-                sortDir={sortDir}
-                compareIds={compareIds}
-                onSort={handleSort}
-                onToggleCompare={toggleCompare}
-                onOpenDrawer={setDrawerModelId}
-                onLoadMore={() => setVisibleCount((c) => c + PAGE_STEP)}
-                onLoadAll={() => setVisibleCount(displayModels.length)}
-              />
-            ) : (
-              <section className="surface-card table-card">
-                <div className="empty-state">
-                  {loadFailed ? "加载失败，请点击右上角刷新" : "加载中…"}
-                </div>
-              </section>
-            )}
-          </div>
         </main>
 
         {/* Minimal 1-Line Footer */}

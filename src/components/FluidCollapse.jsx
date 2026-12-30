@@ -22,6 +22,7 @@ export function FluidCollapse({
       {open && (
         <motion.div
           key={id || "fluid-collapse"}
+          id={id}
           className={`fluid-collapse ${className}`.trim()}
           initial={{ gridTemplateRows: "0fr", opacity: 0 }}
           animate={{ gridTemplateRows: "1fr", opacity: 1 }}

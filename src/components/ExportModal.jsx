@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
-import { AnimatePresence, motion } from "motion/react";
-import { OVERLAY_MOTION, SPRINGS, TAPS } from "../lib/motion";
-import { LiquidGlassSurface } from "./LiquidGlassSurface";
+import { motion } from "motion/react";
+import { SPRINGS, TAPS } from "../lib/motion";
+import { GlassModal } from "./GlassModal";
 import { FluidCollapse } from "./FluidCollapse";
 import { SlidingSegmented } from "./SlidingSegmented";
 import { AnimatedCopyButton } from "./AnimatedCopyButton";
@@ -151,25 +151,15 @@ export function ExportModal({
   };
 
   return (
-    <AnimatePresence>
-      {open && data && (
-        <motion.div
-          key="export-modal"
-          id="export-modal"
-          className="modal-backdrop"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="export-modal-title"
-          {...OVERLAY_MOTION.scrim}
-          onClick={(e) => {
-            if (e.target === e.currentTarget) onClose();
-          }}
-        >
-          <motion.div
-            className="modal-card-wrap modal-export"
-            {...OVERLAY_MOTION.modal}
-          >
-            <LiquidGlassSurface variant="modal" className="modal-card">
+    <GlassModal
+      open={Boolean(open && data)}
+      id="export-modal"
+      ariaLabelledBy="export-modal-title"
+      sizeClass="modal-export"
+      onClose={onClose}
+    >
+      {data && (
+        <>
               <div className="modal-head">
                 <h2 id="export-modal-title" className="modal-heading">
                   导出图片
@@ -391,10 +381,8 @@ export function ExportModal({
                   </div>
                 </div>
               </div>
-            </LiquidGlassSurface>
-          </motion.div>
-        </motion.div>
+        </>
       )}
-    </AnimatePresence>
+    </GlassModal>
   );
 }

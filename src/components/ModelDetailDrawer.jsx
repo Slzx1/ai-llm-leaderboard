@@ -1,7 +1,8 @@
 import React, { useMemo } from "react";
+import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "motion/react";
 import NumberFlow, { NumberFlowGroup } from "@number-flow/react";
-import { OVERLAY_MOTION, SPRINGS, TAPS, TRANSITIONS } from "../lib/motion";
+import { NUMBER_FLOW_TIMING, OVERLAY_MOTION, SPRINGS, TAPS, TRANSITIONS } from "../lib/motion";
 import {
   computeAbsoluteBarPercent,
   computeColumnStats,
@@ -62,7 +63,7 @@ export function ModelDetailDrawer({
 
   const isCompared = Boolean(model && compareIds.includes(model.id));
 
-  return (
+  const content = (
     <AnimatePresence>
       {model && details && (
         <>
@@ -111,14 +112,19 @@ export function ModelDetailDrawer({
                     <div className="drawer-kpi">
                       <div className="drawer-kpi-label">{track.shortName}</div>
                       <div className="drawer-kpi-val">
-                        <NumberFlow value={details.shownRank} prefix="#" />
+                        <NumberFlow value={details.shownRank} prefix="#" {...NUMBER_FLOW_TIMING} willChange />
                       </div>
                     </div>
                     <div className="drawer-kpi">
                       <div className="drawer-kpi-label">{details.primaryCol.label}</div>
                       <div className="drawer-kpi-val">
                         {model.score != null ? (
-                          <NumberFlow value={Number(model.score)} {...getNumberFlowProps(details.primaryCol)} />
+                          <NumberFlow
+                            value={Number(model.score)}
+                            {...getNumberFlowProps(details.primaryCol)}
+                            {...NUMBER_FLOW_TIMING}
+                            willChange
+                          />
                         ) : (
                           "—"
                         )}
@@ -135,9 +141,9 @@ export function ModelDetailDrawer({
                       </div>
                       <div className="drawer-kpi-val">
                         {model.outputSpeed != null ? (
-                          <NumberFlow value={Math.round(model.outputSpeed)} />
+                          <NumberFlow value={Math.round(model.outputSpeed)} {...NUMBER_FLOW_TIMING} willChange />
                         ) : model.votes != null ? (
-                          <NumberFlow value={model.votes} />
+                          <NumberFlow value={model.votes} {...NUMBER_FLOW_TIMING} willChange />
                         ) : (
                           formatContext(model.contextLength)
                         )}
@@ -165,12 +171,16 @@ export function ModelDetailDrawer({
                               value={Number(model.costPerTask)}
                               prefix="$"
                               format={{ minimumFractionDigits: 2, maximumFractionDigits: 2 }}
+                              {...NUMBER_FLOW_TIMING}
+                              willChange
                             />
                           ) : model.ttft != null ? (
                             <NumberFlow
                               value={Number(model.ttft)}
                               suffix="s"
                               format={{ minimumFractionDigits: 2, maximumFractionDigits: 2 }}
+                              {...NUMBER_FLOW_TIMING}
+                              willChange
                             />
                           ) : (
                             "—"
@@ -283,4 +293,6 @@ export function ModelDetailDrawer({
       )}
     </AnimatePresence>
   );
+
+  return typeof document !== "undefined" ? createPortal(content, document.body) : content;
 }
