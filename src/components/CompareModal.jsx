@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { BEZIERS, SPRINGS, TAPS } from "../lib/motion";
+import { BEZIERS, SPRINGS, TAPS, TRANSITIONS } from "../lib/motion";
 import {
   COMPARE_COLORS,
   computeAbsoluteBarPercent,
@@ -133,7 +133,7 @@ export function CompareModal({
     let rafId = null;
     const isDark = resolvedTheme === "dark";
     const t0 = performance.now();
-    const duration = 520;
+    const duration = 620;
 
     const tick = (now) => {
       const canvas = canvasRef.current;
@@ -182,18 +182,19 @@ export function CompareModal({
           aria-labelledby="compare-modal-title"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          transition={{ duration: 0.16 }}
+          exit={{ opacity: 0, transition: TRANSITIONS.exitFast }}
+          transition={TRANSITIONS.scrim}
           onClick={(e) => {
             if (e.target === e.currentTarget) onClose();
           }}
         >
           <motion.div
             className="modal-card-wrap modal-wide"
-            initial={{ opacity: 0, scale: 0.94, y: 10 }}
+            initial={{ opacity: 0, scale: 0.96, y: 14 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.95, y: 8 }}
+            exit={{ opacity: 0, scale: 0.97, y: 8, transition: TRANSITIONS.exitFast }}
             transition={SPRINGS.modal}
+            style={{ willChange: "transform, opacity" }}
           >
             <LiquidGlassSurface variant="modal" className="modal-card">
               <div className="modal-head">

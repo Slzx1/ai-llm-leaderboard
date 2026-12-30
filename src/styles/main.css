@@ -912,6 +912,8 @@ button:focus-visible, a:focus-visible, [role="tab"]:focus-visible, select:focus-
 }
 
 .vendor-chip {
+  position: relative;
+  isolation: isolate;
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -926,7 +928,7 @@ button:focus-visible, a:focus-visible, [role="tab"]:focus-visible, select:focus-
   cursor: pointer;
   white-space: nowrap;
   flex-shrink: 0;
-  transition: background var(--dur) var(--ease), border-color var(--dur) var(--ease), color var(--dur) var(--ease);
+  transition: border-color var(--dur) var(--ease), color var(--dur) var(--ease), background var(--dur) var(--ease);
 }
 
 .vendor-chip:hover {
@@ -936,10 +938,29 @@ button:focus-visible, a:focus-visible, [role="tab"]:focus-visible, select:focus-
 }
 
 .vendor-chip.is-active {
-  background: var(--accent-soft);
-  border-color: color-mix(in srgb, var(--accent) 42%, transparent);
+  background: transparent;
+  border-color: transparent;
   color: var(--accent);
   font-weight: 600;
+}
+
+.vendor-pill-bg {
+  position: absolute;
+  inset: -1px;
+  z-index: 0;
+  border-radius: var(--radius-pill);
+  background: var(--accent-soft);
+  border: 1px solid color-mix(in srgb, var(--accent) 44%, transparent);
+  will-change: transform;
+  pointer-events: none;
+}
+
+.vendor-chip-inner {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 
 .vendor-chip img {
@@ -1094,13 +1115,25 @@ button:focus-visible, a:focus-visible, [role="tab"]:focus-visible, select:focus-
   pointer-events: none;
 }
 
-.pareto-node {
+.pareto-node-anchor {
   position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 3;
+  will-change: transform;
+  pointer-events: none;
+}
+
+.pareto-node-anchor:hover,
+.pareto-node-anchor:focus-within {
+  z-index: 9;
+}
+
+.pareto-node {
+  position: relative;
   width: 26px;
   height: 26px;
   padding: 4px;
-  margin-left: -13px;
-  margin-top: -13px;
   border-radius: 50%;
   border: 1.8px solid var(--accent);
   background: var(--bg-surface);
@@ -1110,12 +1143,11 @@ button:focus-visible, a:focus-visible, [role="tab"]:focus-visible, select:focus-
   justify-content: center;
   cursor: pointer;
   pointer-events: auto;
-  z-index: 3;
+  will-change: transform;
 }
 
 .pareto-node:hover {
   box-shadow: var(--shadow-md);
-  z-index: 8;
 }
 
 .pareto-node img {
@@ -1127,6 +1159,8 @@ button:focus-visible, a:focus-visible, [role="tab"]:focus-visible, select:focus-
 
 .pareto-node-label {
   position: absolute;
+  top: 0;
+  left: 0;
   padding: 2px 7px;
   border-radius: 6px;
   background: color-mix(in srgb, var(--bg-surface) 92%, transparent);
@@ -1141,6 +1175,7 @@ button:focus-visible, a:focus-visible, [role="tab"]:focus-visible, select:focus-
   gap: 5px;
   z-index: 2;
   pointer-events: none;
+  will-change: transform;
 }
 
 .pareto-node-label .mono {
@@ -1150,24 +1185,19 @@ button:focus-visible, a:focus-visible, [role="tab"]:focus-visible, select:focus-
 
 .pareto-tooltip {
   position: absolute;
+  top: 0;
+  left: 0;
   width: 254px;
   padding: 11px 12px;
   border-radius: var(--radius-md);
   background: var(--lg-tint-strong);
-  backdrop-filter: blur(18px) saturate(175%);
-  -webkit-backdrop-filter: blur(18px) saturate(175%);
+  backdrop-filter: blur(18px) saturate(180%);
+  -webkit-backdrop-filter: blur(18px) saturate(180%);
   border: 1px solid var(--lg-rim-border);
   box-shadow: var(--lg-inner-glow), var(--shadow-md);
   pointer-events: none;
-  opacity: 0;
-  transform: translateY(4px) scale(0.98);
-  transition: opacity 140ms var(--ease), transform 140ms var(--ease);
+  will-change: transform, opacity;
   z-index: 15;
-}
-
-.pareto-tooltip.visible {
-  opacity: 1;
-  transform: translateY(0) scale(1);
 }
 
 .pareto-tt-head {
@@ -1550,9 +1580,12 @@ button:focus-visible, a:focus-visible, [role="tab"]:focus-visible, select:focus-
 }
 
 .score-bar-fill {
+  width: 100%;
   height: 100%;
   border-radius: var(--radius-pill);
   background: var(--accent);
+  transform-origin: left center;
+  will-change: transform;
 }
 
 .td-score {
@@ -1804,9 +1837,12 @@ button:focus-visible, a:focus-visible, [role="tab"]:focus-visible, select:focus-
 }
 
 .dim-bar-fill {
+  width: 100%;
   height: 100%;
   border-radius: var(--radius-pill);
   background: var(--accent);
+  transform-origin: left center;
+  will-change: transform;
 }
 
 .cross-track-list {

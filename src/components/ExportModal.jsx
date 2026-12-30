@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { SPRINGS, TAPS } from "../lib/motion";
+import { SPRINGS, TAPS, TRANSITIONS } from "../lib/motion";
 import { LiquidGlassSurface } from "./LiquidGlassSurface";
 import { SlidingSegmented } from "./SlidingSegmented";
 import { AnimatedCopyButton } from "./AnimatedCopyButton";
@@ -161,18 +161,19 @@ export function ExportModal({
           aria-labelledby="export-modal-title"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          transition={{ duration: 0.16 }}
+          exit={{ opacity: 0, transition: TRANSITIONS.exitFast }}
+          transition={TRANSITIONS.scrim}
           onClick={(e) => {
             if (e.target === e.currentTarget) onClose();
           }}
         >
           <motion.div
             className="modal-card-wrap modal-export"
-            initial={{ opacity: 0, scale: 0.94, y: 10 }}
+            initial={{ opacity: 0, scale: 0.96, y: 14 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.95, y: 8 }}
+            exit={{ opacity: 0, scale: 0.97, y: 8, transition: TRANSITIONS.exitFast }}
             transition={SPRINGS.modal}
+            style={{ willChange: "transform, opacity" }}
           >
             <LiquidGlassSurface variant="modal" className="modal-card">
               <div className="modal-head">

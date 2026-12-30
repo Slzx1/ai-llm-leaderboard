@@ -1,7 +1,7 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
-import { motion } from "motion/react";
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { AnimatePresence, motion } from "motion/react";
 import NumberFlow, { NumberFlowGroup } from "@number-flow/react";
-import { BEZIERS, TAPS } from "../lib/motion";
+import { APPLE_EASE, BEZIERS, SPRINGS, TAPS } from "../lib/motion";
 import {
   PARETO_MODES,
   formatAxisTick,
@@ -38,10 +38,15 @@ export function ParetoChart({
   const [stageSize, setStageSize] = useState({ width: 960, height: 410 });
   const [hovered, setHovered] = useState(null);
 
-  // Previous pixel positions per model.id for Bézier Easing coordinate morphing
+  // Imperative 120fps DOM refs — ZERO React re-renders during coordinate morph flight
   const prevCoordsRef = useRef(new Map());
+  const prevLabelsRef = useRef(new Map());
+  const dotRefs = useRef(new Map());
+  const nodeRefs = useRef(new Map());
+  const labelRefs = useRef(new Map());
+  const frontierLineRef = useRef(null);
+  const envelopeRef = useRef(null);
   const rafRef = useRef(null);
-  const [animCoords, setAnimCoords] = useState(() => new Map());
 
   useEffect(() => {
     const node = stageRef.current;
@@ -49,9 +54,12 @@ export function ParetoChart({
     const update = () => {
       const rect = node.getBoundingClientRect();
       if (rect.width > 0 && rect.height > 0) {
-        setStageSize({
-          width: Math.max(300, Math.round(rect.width)),
-          height: Math.max(260, Math.round(rect.height)),
+        setStageSize((prev) => {
+          const nw = Math.max(300, Math.round(rect.width));
+          const nh = Math.max(260, Math.round(rect.height));
+          return Math.abs(prev.width - nw) > 2 || Math.abs(prev.height - nh) > 2
+            ? { width: nw, height: nh }
+            : prev;
         });
       }
     };
@@ -69,7 +77,22 @@ export function ParetoChart({
     const plotH = Math.max(120, height - pad.top - pad.bottom);
 
     if (!valid.length) {
-      return { cfg, valid, frontier, frontierSet, dominatorMap, width, height, pad, plotW, plotH, xTicks: [], yTicks: [], targetCoords: new Map(), labels: new Map() };
+      return {
+        cfg,
+        valid,
+        frontier,
+        frontierSet,
+        dominatorMap,
+        width,
+        height,
+        pad,
+        plotW,
+        plotH,
+        xTicks: [],
+        yTicks: [],
+        targetCoords: new Map(),
+        labels: new Map(),
+      };
     }
 
     const xs = valid.map((p) => p.x);
@@ -157,19 +180,91 @@ export function ParetoChart({
       }
     }
 
-    return { cfg, valid, frontier, frontierSet, dominatorMap, width, height, pad, plotW, plotH, xTicks, yTicks, targetCoords, labels };
+    return {
+      cfg,
+      valid,
+      frontier,
+      frontierSet,
+      dominatorMap,
+      width,
+      height,
+      pad,
+      plotW,
+      plotH,
+      xTicks,
+      yTicks,
+      targetCoords,
+      labels,
+    };
   }, [pareto, paretoScale, stageSize]);
 
-  // Smooth Bézier Easing coordinate morph whenever target coordinates change
-  useEffect(() => {
+  // Apply coordinates imperatively to DOM & SVG with ZERO React re-renders (pure 120fps)
+  useLayoutEffect(() => {
     const target = layout.targetCoords;
+    const targetLabels = layout.labels;
     const prev = prevCoordsRef.current;
+    const prevLbls = prevLabelsRef.current;
 
-    if (rafRef.current) cancelAnimationFrame(rafRef.current);
+    if (rafRef.current) {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
+
+    const baseY = (layout.pad.top + layout.plotH).toFixed(1);
+
+    const paintFrame = (coordsMap, labelsMap) => {
+      // 1. Update non-frontier SVG circles directly
+      for (const [id, c] of coordsMap.entries()) {
+        const circle = dotRefs.current.get(id);
+        if (circle) {
+          circle.setAttribute("cx", c.px.toFixed(2));
+          circle.setAttribute("cy", c.py.toFixed(2));
+        }
+        // 2. Update frontier HTML nodes via GPU translate3d (zero layout thrash)
+        const nodeEl = nodeRefs.current.get(id);
+        if (nodeEl) {
+          nodeEl.style.transform = `translate3d(${c.px.toFixed(2)}px, ${c.py.toFixed(2)}px, 0) translate(-50%, -50%)`;
+        }
+      }
+
+      // 3. Update frontier labels via GPU translate3d (smooth glide, zero teleport)
+      for (const [id, lp] of labelsMap.entries()) {
+        const lblEl = labelRefs.current.get(id);
+        if (lblEl) {
+          lblEl.style.transform = `translate3d(${lp.x.toFixed(2)}px, ${lp.y.toFixed(2)}px, 0)`;
+        }
+      }
+
+      // 4. Update Pareto polyline & area envelope directly
+      if (layout.frontier.length >= 2) {
+        const pts = [];
+        let first = null;
+        let last = null;
+        for (const fpt of layout.frontier) {
+          const c = coordsMap.get(fpt.model.id);
+          if (c) {
+            if (!first) first = c;
+            last = c;
+            pts.push(`${c.px.toFixed(2)},${c.py.toFixed(2)}`);
+          }
+        }
+        if (pts.length >= 2 && first && last) {
+          const lineStr = pts.join(" ");
+          if (frontierLineRef.current) frontierLineRef.current.setAttribute("points", lineStr);
+          if (envelopeRef.current) {
+            envelopeRef.current.setAttribute(
+              "points",
+              `${first.px.toFixed(2)},${baseY} ${lineStr} ${last.px.toFixed(2)},${baseY}`
+            );
+          }
+        }
+      }
+    };
 
     if (prev.size === 0 || target.size === 0) {
       prevCoordsRef.current = new Map(target);
-      setAnimCoords(new Map(target));
+      prevLabelsRef.current = new Map(targetLabels);
+      paintFrame(target, targetLabels);
       return;
     }
 
@@ -183,18 +278,37 @@ export function ParetoChart({
       startMap.set(id, src);
     }
 
+    const startLblMap = new Map();
+    for (const [id, dst] of targetLabels.entries()) {
+      const prevL = prevLbls.get(id);
+      if (prevL) {
+        startLblMap.set(id, prevL);
+        if (Math.abs(prevL.x - dst.x) > 0.5 || Math.abs(prevL.y - dst.y) > 0.5) hasMovement = true;
+      } else {
+        // Newly surfaced frontier label starts near its node's start position
+        const nodeStart = startMap.get(id);
+        startLblMap.set(
+          id,
+          nodeStart ? { ...dst, x: nodeStart.px - 40, y: nodeStart.py - 12 } : dst
+        );
+      }
+    }
+
     if (!hasMovement) {
       prevCoordsRef.current = new Map(target);
-      setAnimCoords(new Map(target));
+      prevLabelsRef.current = new Map(targetLabels);
+      paintFrame(target, targetLabels);
       return;
     }
 
-    const duration = 440;
+    // Long, creamy 580ms Apple Bézier flight — visually buttery at 120Hz
+    const duration = 580;
     const t0 = performance.now();
 
     const step = (now) => {
       const rawT = Math.min(1, (now - t0) / duration);
       const eased = BEZIERS.chartMorph(rawT);
+
       const cur = new Map();
       for (const [id, dst] of target.entries()) {
         const src = startMap.get(id) || dst;
@@ -203,8 +317,21 @@ export function ParetoChart({
           py: src.py + (dst.py - src.py) * eased,
         });
       }
+
+      const curLbl = new Map();
+      for (const [id, dst] of targetLabels.entries()) {
+        const src = startLblMap.get(id) || dst;
+        curLbl.set(id, {
+          ...dst,
+          x: src.x + (dst.x - src.x) * eased,
+          y: src.y + (dst.y - src.y) * eased,
+        });
+      }
+
       prevCoordsRef.current = cur;
-      setAnimCoords(cur);
+      prevLabelsRef.current = curLbl;
+      paintFrame(cur, curLbl);
+
       if (rawT < 1) {
         rafRef.current = requestAnimationFrame(step);
       } else {
@@ -212,29 +339,33 @@ export function ParetoChart({
       }
     };
 
+    // Paint initial frame immediately so first paint never flickers at destination
+    paintFrame(startMap, startLblMap);
     rafRef.current = requestAnimationFrame(step);
+
     return () => {
-      if (rafRef.current) cancelAnimationFrame(rafRef.current);
+      if (rafRef.current) {
+        cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+      }
     };
-  }, [layout.targetCoords]);
+  }, [layout]);
 
-  const getCoord = (id) => animCoords.get(id) || layout.targetCoords.get(id);
-
-  const frontierLinePoints = useMemo(() => {
+  const initialFrontierPoints = useMemo(() => {
     if (layout.frontier.length < 2) return null;
     const pts = layout.frontier
-      .map((p) => getCoord(p.model.id))
+      .map((p) => layout.targetCoords.get(p.model.id))
       .filter(Boolean)
-      .map((c) => `${c.px.toFixed(1)},${c.py.toFixed(1)}`);
+      .map((c) => `${c.px.toFixed(2)},${c.py.toFixed(2)}`);
     if (pts.length < 2) return null;
-    const first = getCoord(layout.frontier[0].model.id);
-    const last = getCoord(layout.frontier[layout.frontier.length - 1].model.id);
+    const first = layout.targetCoords.get(layout.frontier[0].model.id);
+    const last = layout.targetCoords.get(layout.frontier[layout.frontier.length - 1].model.id);
     const baseY = (layout.pad.top + layout.plotH).toFixed(1);
     return {
       line: pts.join(" "),
-      poly: `${first.px.toFixed(1)},${baseY} ${pts.join(" ")} ${last.px.toFixed(1)},${baseY}`,
+      poly: `${first.px.toFixed(2)},${baseY} ${pts.join(" ")} ${last.px.toFixed(2)},${baseY}`,
     };
-  }, [layout, animCoords]);
+  }, [layout]);
 
   const tooltipInfo = useMemo(() => {
     if (!hovered) return null;
@@ -263,26 +394,27 @@ export function ParetoChart({
   }, [hovered, layout, data]);
 
   return (
-    <section id="pareto-section" className="surface-card pareto-card" aria-label="帕累托前沿">
+    <section id="pareto-section" className="surface-card pareto-card" aria-label="帕累托前沿图表">
       <div className="pareto-header">
         <div className="pareto-controls">
           <SlidingSegmented
-            id="pareto-mode-seg"
-            layoutId="pareto-mode-pill"
+            id="pareto-axis-seg"
+            layoutId="pareto-axis-pill"
             items={MODE_ITEMS}
             value={paretoMode}
-            onChange={(nextMode) => onModeChange(nextMode)}
-            ariaLabel="横轴维度"
+            onChange={onModeChange}
+            ariaLabel="帕累托横轴"
           />
           <SlidingSegmented
             id="pareto-scale-seg"
             layoutId="pareto-scale-pill"
             items={SCALE_ITEMS}
             value={paretoScale}
-            onChange={(nextScale) => onScaleChange(nextScale)}
-            ariaLabel="刻度"
+            onChange={onScaleChange}
+            ariaLabel="坐标轴刻度"
           />
         </div>
+
         <NumberFlowGroup>
           <div className="pareto-meta" id="pareto-meta">
             <span className="pareto-legend-item">
@@ -305,16 +437,14 @@ export function ParetoChart({
 
       <div className="pareto-stage" id="pareto-stage" ref={stageRef}>
         {layout.valid.length === 0 ? (
-          <div className="empty-state" style={{ paddingTop: 140 }}>
-            无匹配数据
-          </div>
+          <div className="empty-state">无符合条件数据</div>
         ) : (
           <>
             <svg
-              className="pareto-svg"
               id="pareto-svg"
+              className="pareto-svg"
               viewBox={`0 0 ${layout.width} ${layout.height}`}
-              aria-label={layout.cfg.title}
+              preserveAspectRatio="none"
             >
               {layout.yTicks.map((t) => (
                 <g key={`y-${t.val}`}>
@@ -331,7 +461,7 @@ export function ParetoChart({
                     y={(t.py + 3.5).toFixed(1)}
                     textAnchor="end"
                   >
-                    {Math.round(t.val)}
+                    {t.val}
                   </text>
                 </g>
               ))}
@@ -348,7 +478,7 @@ export function ParetoChart({
                   <text
                     className="pareto-tick-label"
                     x={t.px.toFixed(1)}
-                    y={(layout.pad.top + layout.plotH + 16).toFixed(1)}
+                    y={(layout.pad.top + layout.plotH + 17).toFixed(1)}
                     textAnchor="middle"
                   >
                     {formatAxisTick(t.val, layout.cfg.format)}
@@ -370,10 +500,11 @@ export function ParetoChart({
                 x2={layout.pad.left}
                 y2={layout.pad.top + layout.plotH}
               />
+
               <text
                 className="pareto-axis-title"
                 x={(layout.pad.left + layout.plotW / 2).toFixed(1)}
-                y={layout.height - 10}
+                y={(layout.height - 8).toFixed(1)}
                 textAnchor="middle"
               >
                 {layout.cfg.axisLabel}
@@ -386,26 +517,41 @@ export function ParetoChart({
                 AA Index ↑
               </text>
 
-              {frontierLinePoints && (
+              {initialFrontierPoints && (
                 <>
-                  <polygon className="pareto-envelope" points={frontierLinePoints.poly} />
-                  <polyline className="pareto-frontier-line" points={frontierLinePoints.line} />
+                  <polygon
+                    ref={envelopeRef}
+                    className="pareto-envelope"
+                    points={initialFrontierPoints.poly}
+                  />
+                  <polyline
+                    ref={frontierLineRef}
+                    className="pareto-frontier-line"
+                    points={initialFrontierPoints.line}
+                  />
                 </>
               )}
 
               {layout.valid.map((pt) => {
                 if (layout.frontierSet.has(pt.model.id)) return null;
-                const c = getCoord(pt.model.id);
+                const c = layout.targetCoords.get(pt.model.id);
                 if (!c) return null;
                 return (
                   <circle
                     key={pt.model.id}
+                    ref={(el) => {
+                      if (el) dotRefs.current.set(pt.model.id, el);
+                      else dotRefs.current.delete(pt.model.id);
+                    }}
                     className={`pareto-dot${pt.model.isOpen ? " is-open" : ""}`}
-                    cx={c.px.toFixed(1)}
-                    cy={c.py.toFixed(1)}
+                    cx={c.px.toFixed(2)}
+                    cy={c.py.toFixed(2)}
                     r="5"
                     style={paretoOnly ? { opacity: 0.18 } : undefined}
-                    onMouseEnter={() => setHovered({ id: pt.model.id, px: c.px, py: c.py })}
+                    onMouseEnter={() => {
+                      const live = prevCoordsRef.current.get(pt.model.id) || c;
+                      setHovered({ id: pt.model.id, px: live.px, py: live.py });
+                    }}
                     onMouseLeave={() => setHovered(null)}
                     onClick={() => onSelectModel(pt.model.id)}
                   />
@@ -415,35 +561,57 @@ export function ParetoChart({
 
             <div className="pareto-overlay" id="pareto-overlay">
               {layout.frontier.map((pt) => {
-                const c = getCoord(pt.model.id);
+                const c = layout.targetCoords.get(pt.model.id);
                 if (!c) return null;
                 const v = getVendor(data, pt.model.vendor);
                 const lp = layout.labels.get(pt.model.id);
                 return (
                   <React.Fragment key={pt.model.id}>
-                    <motion.button
-                      type="button"
-                      className="pareto-node"
-                      style={{ left: `${c.px.toFixed(1)}px`, top: `${c.py.toFixed(1)}px` }}
-                      aria-label={pt.model.name}
-                      whileHover={{ scale: 1.18 }}
-                      whileTap={TAPS.node}
-                      onMouseEnter={() => setHovered({ id: pt.model.id, px: c.px, py: c.py })}
-                      onMouseLeave={() => setHovered(null)}
-                      onFocus={() => setHovered({ id: pt.model.id, px: c.px, py: c.py })}
-                      onBlur={() => setHovered(null)}
-                      onClick={() => onSelectModel(pt.model.id)}
+                    <div
+                      ref={(el) => {
+                        if (el) nodeRefs.current.set(pt.model.id, el);
+                        else nodeRefs.current.delete(pt.model.id);
+                      }}
+                      className="pareto-node-anchor"
+                      style={{
+                        transform: `translate3d(${c.px.toFixed(2)}px, ${c.py.toFixed(2)}px, 0) translate(-50%, -50%)`,
+                      }}
                     >
-                      {v.icon ? (
-                        <img src={v.icon} alt={v.name} data-mono={v.mono ? "true" : "false"} />
-                      ) : (
-                        <span className="vendor-fallback-text">{v.name.slice(0, 2)}</span>
-                      )}
-                    </motion.button>
+                      <motion.button
+                        type="button"
+                        className="pareto-node"
+                        aria-label={pt.model.name}
+                        whileHover={{ scale: 1.16, transition: SPRINGS.pop }}
+                        whileTap={TAPS.node}
+                        onMouseEnter={() => {
+                          const live = prevCoordsRef.current.get(pt.model.id) || c;
+                          setHovered({ id: pt.model.id, px: live.px, py: live.py });
+                        }}
+                        onMouseLeave={() => setHovered(null)}
+                        onFocus={() => {
+                          const live = prevCoordsRef.current.get(pt.model.id) || c;
+                          setHovered({ id: pt.model.id, px: live.px, py: live.py });
+                        }}
+                        onBlur={() => setHovered(null)}
+                        onClick={() => onSelectModel(pt.model.id)}
+                      >
+                        {v.icon ? (
+                          <img src={v.icon} alt={v.name} data-mono={v.mono ? "true" : "false"} />
+                        ) : (
+                          <span className="vendor-fallback-text">{v.name.slice(0, 2)}</span>
+                        )}
+                      </motion.button>
+                    </div>
                     {lp && (
                       <div
+                        ref={(el) => {
+                          if (el) labelRefs.current.set(pt.model.id, el);
+                          else labelRefs.current.delete(pt.model.id);
+                        }}
                         className="pareto-node-label"
-                        style={{ left: `${lp.x.toFixed(1)}px`, top: `${lp.y.toFixed(1)}px` }}
+                        style={{
+                          transform: `translate3d(${lp.x.toFixed(2)}px, ${lp.y.toFixed(2)}px, 0)`,
+                        }}
                       >
                         {lp.shortLbl}
                         <span className="mono">{lp.scoreTxt}</span>
@@ -454,24 +622,29 @@ export function ParetoChart({
               })}
             </div>
 
-            <div
-              className={`pareto-tooltip${tooltipInfo ? " visible" : ""}`}
-              id="pareto-tooltip"
-              role="tooltip"
-              style={
-                tooltipInfo
-                  ? { left: `${tooltipInfo.left.toFixed(1)}px`, top: `${tooltipInfo.top.toFixed(1)}px` }
-                  : undefined
-              }
-            >
+            <AnimatePresence>
               {tooltipInfo && (
-                <>
+                <motion.div
+                  key="pareto-tooltip"
+                  className="pareto-tooltip visible"
+                  id="pareto-tooltip"
+                  role="tooltip"
+                  initial={{ opacity: 0, scale: 0.94, x: tooltipInfo.left, y: tooltipInfo.top }}
+                  animate={{ opacity: 1, scale: 1, x: tooltipInfo.left, y: tooltipInfo.top }}
+                  exit={{ opacity: 0, scale: 0.95 }}
+                  transition={{
+                    x: { type: "spring", visualDuration: 0.22, bounce: 0 },
+                    y: { type: "spring", visualDuration: 0.22, bounce: 0 },
+                    opacity: { duration: 0.16, ease: APPLE_EASE },
+                    scale: { duration: 0.18, ease: APPLE_EASE },
+                  }}
+                >
                   <div className="pareto-tt-head">
                     <VendorIcon vendor={tooltipInfo.v} size="sm" />
                     <div>
                       <div className="pareto-tt-name">{tooltipInfo.m.name}</div>
                       <div className="pareto-tt-vendor">
-                        {tooltipInfo.v.name} · {tooltipInfo.m.license}
+                        {tooltipInfo.v.name} · {tooltipInfo.m.isOpen ? "开源" : "闭源"}
                       </div>
                     </div>
                   </div>
@@ -483,36 +656,34 @@ export function ParetoChart({
                     <div className="pareto-tt-kv">
                       <span className="pareto-tt-k">$/1M</span>
                       <span className="pareto-tt-v">
-                        {tooltipInfo.priceVal != null ? formatColValue(tooltipInfo.priceVal, { format: "usd" }) : "—"}
+                        {tooltipInfo.priceVal != null ? formatColValue(tooltipInfo.priceVal, { format: "price" }) : "—"}
                       </span>
                     </div>
                     <div className="pareto-tt-kv">
                       <span className="pareto-tt-k">$/Task</span>
                       <span className="pareto-tt-v">
-                        {tooltipInfo.taskVal != null ? formatColValue(tooltipInfo.taskVal, { format: "usdTask" }) : "—"}
+                        {tooltipInfo.taskVal != null ? formatColValue(tooltipInfo.taskVal, { format: "cost" }) : "—"}
                       </span>
                     </div>
                     <div className="pareto-tt-kv">
                       <span className="pareto-tt-k">tok/s</span>
                       <span className="pareto-tt-v">
-                        {tooltipInfo.speedVal != null ? Math.round(tooltipInfo.speedVal) : "—"}
+                        {tooltipInfo.speedVal != null ? formatColValue(tooltipInfo.speedVal, { format: "speed" }) : "—"}
                       </span>
                     </div>
                   </div>
                   {tooltipInfo.isFrontier ? (
                     <div className="pareto-tt-status">
-                      <strong>Pareto Frontier</strong>
+                      <strong className="is-opt">帕累托最优</strong>
                     </div>
-                  ) : tooltipInfo.dom ? (
+                  ) : (
                     <div className="pareto-tt-status">
-                      参考：<strong>{tooltipInfo.dom.model.name}</strong> (
-                      {formatColValue(tooltipInfo.dom.y, { format: "index" })} /{" "}
-                      {formatColValue(tooltipInfo.dom.x, { format: layout.cfg.format })})
+                      优于其的模型：{tooltipInfo.dom ? tooltipInfo.dom.model.name : "—"}
                     </div>
-                  ) : null}
-                </>
+                  )}
+                </motion.div>
               )}
-            </div>
+            </AnimatePresence>
           </>
         )}
       </div>

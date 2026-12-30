@@ -1,7 +1,7 @@
 import React, { useMemo } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import NumberFlow, { NumberFlowGroup } from "@number-flow/react";
-import { SPRINGS, TAPS } from "../lib/motion";
+import { SPRINGS, TAPS, TRANSITIONS } from "../lib/motion";
 import {
   computeAbsoluteBarPercent,
   computeColumnStats,
@@ -71,8 +71,8 @@ export function ModelDetailDrawer({
             className="drawer-backdrop"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.2 }}
+            exit={{ opacity: 0, transition: TRANSITIONS.exitFast }}
+            transition={TRANSITIONS.scrim}
             onClick={onClose}
           />
           <motion.aside
@@ -82,8 +82,9 @@ export function ModelDetailDrawer({
             aria-label="模型详情"
             initial={{ x: "100%" }}
             animate={{ x: 0 }}
-            exit={{ x: "100%" }}
+            exit={{ x: "100%", transition: TRANSITIONS.exitFast }}
             transition={SPRINGS.drawer}
+            style={{ willChange: "transform" }}
           >
             <LiquidGlassSurface variant="drawer" className="detail-drawer-glass">
               <div className="drawer-header">
@@ -190,9 +191,10 @@ export function ModelDetailDrawer({
                 <div>
                   <h3 className="drawer-section-title">指标</h3>
                   <div className="dim-bar-list">
-                    {track.columns.map((col) => {
+                    {track.columns.map((col, idx) => {
                       const val = model.scores?.[col.key];
                       const pct = computeAbsoluteBarPercent(val, col, details.stats[col.key]);
+                      const scaleVal = Math.max(0, Math.min(1, pct / 100));
                       return (
                         <div className="dim-bar-row" key={col.key}>
                           <div className="dim-bar-head">
@@ -202,9 +204,9 @@ export function ModelDetailDrawer({
                           <div className="dim-bar-track">
                             <motion.div
                               className="dim-bar-fill"
-                              initial={{ width: 0 }}
-                              animate={{ width: `${pct.toFixed(1)}%` }}
-                              transition={SPRINGS.bar}
+                              initial={{ scaleX: 0 }}
+                              animate={{ scaleX: scaleVal }}
+                              transition={{ ...TRANSITIONS.bar, delay: idx * 0.025 }}
                             />
                           </div>
                         </div>

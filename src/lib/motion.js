@@ -1,33 +1,52 @@
 import BezierEasing from "bezier-easing";
 
 /* =========================================================
-   Unified Physics & Easing System
-   - Motion spring presets calibrated for crisp Studio Minimalist feel
-   - Bézier Easing curves for 60/120fps Canvas & SVG chart morphing
+   Apple / Linear 120fps Fluid Physics & Easing System
+   - Uses Motion v12 visualDuration + bounce springs for long,
+     creamy asymptotic deceleration tails (zero plastic snap)
+   - Asymmetric exits: quick, clean dismissal without lag
+   - Pure GPU transforms (transform / opacity / scaleX) only
    ========================================================= */
 
+// Apple's signature iOS fluid ease-out curve
+export const APPLE_EASE = [0.22, 1, 0.36, 1];
+export const EXIT_EASE = [0.32, 0.72, 0, 1];
+
 export const SPRINGS = {
-  // Sliding tab / segmented capsules: snappy, minimal overshoot, interruptible
-  pill: { type: "spring", stiffness: 470, damping: 35, mass: 0.78 },
-  // Floating islands (Dynamic Island toast, Compare Dock): slightly buoyant Apple spring
-  island: { type: "spring", stiffness: 410, damping: 30, mass: 0.82 },
-  // Modals: crisp scale-in/out with subtle settle
-  modal: { type: "spring", stiffness: 430, damping: 33, mass: 0.8 },
-  // Slide-over detail drawer: smooth heavy-damped glide
-  drawer: { type: "spring", stiffness: 360, damping: 34, mass: 0.9 },
-  // Small micro-badges (checkmarks, filter counts, copy tick): playful micro-pop
-  pop: { type: "spring", stiffness: 540, damping: 24, mass: 0.65 },
-  // Score bars & progress fills
-  bar: { type: "spring", stiffness: 280, damping: 32, mass: 0.9 },
-  // Toggle switch / chip micro-bounce
-  toggle: { type: "spring", stiffness: 500, damping: 28, mass: 0.7 },
+  // Sliding tab / segmented / vendor capsules: creamy momentum glide, imperceptible cushion
+  pill: { type: "spring", visualDuration: 0.34, bounce: 0.12 },
+  // Floating islands (Dynamic Island toast, Compare Dock): fluid iOS island morph
+  island: { type: "spring", visualDuration: 0.38, bounce: 0.16 },
+  // Modals: silky scale-in lift with soft settle
+  modal: { type: "spring", visualDuration: 0.34, bounce: 0.08 },
+  // Slide-over detail sheet: immediate lift-off + long feather-soft 120fps landing
+  drawer: { type: "spring", visualDuration: 0.42, bounce: 0.04 },
+  // Small micro-badges (checkmarks, filter counts, copy tick): organic pop
+  pop: { type: "spring", visualDuration: 0.28, bounce: 0.26 },
+  // Toggle switch thumb: tactile iOS switch spring
+  toggle: { type: "spring", visualDuration: 0.3, bounce: 0.2 },
+  // Tactile press release
+  tap: { type: "spring", stiffness: 520, damping: 32, mass: 0.7 },
+};
+
+export const TRANSITIONS = {
+  // Data bars (scaleX): smooth exponential ease-out, never rubbery
+  bar: { duration: 0.54, ease: APPLE_EASE },
+  // View / track directional content glide
+  view: { duration: 0.32, ease: APPLE_EASE },
+  // Smooth container expand / collapse (Pareto stage, Mobile filter, Sub-track strip)
+  collapse: { duration: 0.38, ease: APPLE_EASE },
+  // Backdrop scrim fade (GPU opacity only)
+  scrim: { duration: 0.24, ease: APPLE_EASE },
+  // Crisp asymmetric exit for overlays
+  exitFast: { duration: 0.18, ease: EXIT_EASE },
 };
 
 export const TAPS = {
-  button: { scale: 0.96 },
-  icon: { scale: 0.9 },
-  chip: { scale: 0.95 },
-  node: { scale: 0.93 },
+  button: { scale: 0.975, transition: SPRINGS.tap },
+  icon: { scale: 0.93, transition: SPRINGS.tap },
+  chip: { scale: 0.97, transition: SPRINGS.tap },
+  node: { scale: 0.94, transition: SPRINGS.tap },
 };
 
 export const BEZIERS = {

@@ -1,6 +1,6 @@
 import React from "react";
 import { motion } from "motion/react";
-import { SPRINGS, TAPS } from "../lib/motion";
+import { TAPS, TRANSITIONS } from "../lib/motion";
 import {
   PAGE_STEP,
   computeAbsoluteBarPercent,
@@ -14,6 +14,7 @@ import { VendorIcon } from "./VendorIcon";
 export function LeaderboardTable({
   data,
   track,
+  trackDirection = 1,
   models,
   visibleCount,
   globalStats,
@@ -42,120 +43,131 @@ export function LeaderboardTable({
   return (
     <section className="surface-card table-card" aria-label="排行榜">
       <div className="table-scroll">
-        <table className="lb-table" id="leaderboard-table">
-          <thead id="table-head">
-            <tr>
-              <th className="col-check" title="勾选最多 4 款对比" />
-              <th className="col-rank">#</th>
-              <th className="col-model">Model</th>
-              {cols.map((col, idx) => {
-                const sorted = sortKey === col.key;
-                return (
-                  <th
-                    key={col.key}
-                    className={`${idx === 0 ? "col-primary-score" : "th-right"} sortable${sorted ? " sorted" : ""}`}
-                    data-sort={col.key}
-                    title={col.tooltip || col.label}
-                    onClick={() => onSort(col.key)}
-                  >
-                    <span className="th-inner">
-                      {col.label} {renderArrow(col.key)}
-                    </span>
-                  </th>
-                );
-              })}
-              {hasVotes && (
-                <th
-                  className={`th-right sortable${sortKey === "votes" ? " sorted" : ""}`}
-                  data-sort="votes"
-                  onClick={() => onSort("votes")}
-                >
-                  <span className="th-inner">Votes {renderArrow("votes")}</span>
-                </th>
-              )}
-            </tr>
-          </thead>
-
-          <tbody id="table-body">
-            {slice.length === 0 ? (
+        <motion.div
+          key={track.id}
+          initial={{ opacity: 0, x: trackDirection * 14 }}
+          animate={{ opacity: 1, x: 0 }}
+          transition={TRANSITIONS.view}
+          style={{ willChange: "transform, opacity" }}
+        >
+          <table className="lb-table" id="leaderboard-table">
+            <thead id="table-head">
               <tr>
-                <td colSpan={cols.length + (hasVotes ? 4 : 3)} className="empty-state">
-                  无匹配模型
-                </td>
-              </tr>
-            ) : (
-              slice.map((m, i) => {
-                const displayRank = i + 1;
-                const rankCls =
-                  displayRank === 1 ? "rank-1" : displayRank === 2 ? "rank-2" : displayRank === 3 ? "rank-3" : "";
-                const v = getVendor(data, m.vendor);
-                const isCompared = compareIds.includes(m.id);
-                const isParetoOpt = Boolean(paretoFrontierSet && paretoFrontierSet.has(m.id));
-                const pVal = primaryCol ? m.scores?.[primaryCol.key] : null;
-                const pct = primaryCol ? computeAbsoluteBarPercent(pVal, primaryCol, pGlobal) : 0;
-
-                return (
-                  <tr
-                    key={m.id}
-                    data-model-id={m.id}
-                    className={isCompared ? "is-compared" : undefined}
-                    onClick={() => onOpenDrawer(m.id)}
+                <th className="col-check" title="勾选最多 4 款对比" />
+                <th className="col-rank">#</th>
+                <th className="col-model">Model</th>
+                {cols.map((col, idx) => {
+                  const sorted = sortKey === col.key;
+                  return (
+                    <th
+                      key={col.key}
+                      className={`${idx === 0 ? "col-primary-score" : "th-right"} sortable${sorted ? " sorted" : ""}`}
+                      data-sort={col.key}
+                      title={col.tooltip || col.label}
+                      onClick={() => onSort(col.key)}
+                    >
+                      <span className="th-inner">
+                        {col.label} {renderArrow(col.key)}
+                      </span>
+                    </th>
+                  );
+                })}
+                {hasVotes && (
+                  <th
+                    className={`th-right sortable${sortKey === "votes" ? " sorted" : ""}`}
+                    data-sort="votes"
+                    onClick={() => onSort("votes")}
                   >
-                    <td className="col-check" onClick={(e) => e.stopPropagation()}>
-                      <input
-                        type="checkbox"
-                        className="compare-checkbox"
-                        checked={isCompared}
-                        onChange={() => onToggleCompare(m.id)}
-                        aria-label={`对比 ${m.name}`}
-                      />
-                    </td>
-                    <td className="col-rank">
-                      <span className={`rank-badge ${rankCls}`}>{displayRank}</span>
-                    </td>
-                    <td className="col-model">
-                      <div className="model-cell">
-                        <VendorIcon
-                          vendor={v}
-                          selected={isCompared}
-                          onClick={(e) => {
-                            if (window.matchMedia && window.matchMedia("(max-width: 640px)").matches) {
-                              e.stopPropagation();
-                              onToggleCompare(m.id);
-                            }
-                          }}
+                    <span className="th-inner">Votes {renderArrow("votes")}</span>
+                  </th>
+                )}
+              </tr>
+            </thead>
+
+            <tbody id="table-body">
+              {slice.length === 0 ? (
+                <tr>
+                  <td colSpan={cols.length + (hasVotes ? 4 : 3)} className="empty-state">
+                    无匹配模型
+                  </td>
+                </tr>
+              ) : (
+                slice.map((m, i) => {
+                  const displayRank = i + 1;
+                  const rankCls =
+                    displayRank === 1 ? "rank-1" : displayRank === 2 ? "rank-2" : displayRank === 3 ? "rank-3" : "";
+                  const v = getVendor(data, m.vendor);
+                  const isCompared = compareIds.includes(m.id);
+                  const isParetoOpt = Boolean(paretoFrontierSet && paretoFrontierSet.has(m.id));
+                  const pVal = primaryCol ? m.scores?.[primaryCol.key] : null;
+                  const pct = primaryCol ? computeAbsoluteBarPercent(pVal, primaryCol, pGlobal) : 0;
+                  const scaleVal = Math.max(0, Math.min(1, pct / 100));
+
+                  return (
+                    <tr
+                      key={m.id}
+                      data-model-id={m.id}
+                      className={isCompared ? "is-compared" : undefined}
+                      onClick={() => onOpenDrawer(m.id)}
+                    >
+                      <td className="col-check" onClick={(e) => e.stopPropagation()}>
+                        <input
+                          type="checkbox"
+                          className="compare-checkbox"
+                          checked={isCompared}
+                          onChange={() => onToggleCompare(m.id)}
+                          aria-label={`对比 ${m.name}`}
                         />
-                        <div className="model-meta">
-                          <span className="model-name" title={m.name}>
-                            {m.name}
-                          </span>
-                          <span className="model-sub">
-                            <span>{v.name}</span>
-                            <span className={`lic-tag ${m.isOpen ? "open" : "prop"}`}>
-                              {m.isOpen ? "Open" : "Prop"}
-                            </span>
-                            {isParetoOpt && <span className="pareto-badge">Pareto</span>}
-                            {m.contextLength && <span className="mono">{formatContext(m.contextLength)}</span>}
-                          </span>
-                        </div>
-                      </div>
-                    </td>
-                    <td className="col-primary-score">
-                      <div className="primary-score-wrap">
-                        <div className="primary-score-top">
-                          <span className="score-main">{formatColValue(pVal, primaryCol)}</span>
-                          {m.ci != null && <span className="score-ci">±{m.ci}</span>}
-                        </div>
-                        <div className="score-bar-track">
-                          <motion.div
-                            className="score-bar-fill"
-                            initial={false}
-                            animate={{ width: `${pct.toFixed(1)}%` }}
-                            transition={SPRINGS.bar}
+                      </td>
+                      <td className="col-rank">
+                        <span className={`rank-badge ${rankCls}`}>{displayRank}</span>
+                      </td>
+                      <td className="col-model">
+                        <div className="model-cell">
+                          <VendorIcon
+                            vendor={v}
+                            selected={isCompared}
+                            onClick={(e) => {
+                              if (window.matchMedia && window.matchMedia("(max-width: 640px)").matches) {
+                                e.stopPropagation();
+                                onToggleCompare(m.id);
+                              }
+                            }}
                           />
+                          <div className="model-meta">
+                            <span className="model-name" title={m.name}>
+                              {m.name}
+                            </span>
+                            <span className="model-sub">
+                              <span>{v.name}</span>
+                              <span className={`lic-tag ${m.isOpen ? "open" : "prop"}`}>
+                                {m.isOpen ? "Open" : "Prop"}
+                              </span>
+                              {isParetoOpt && <span className="pareto-badge">Pareto</span>}
+                              {m.contextLength && <span className="mono">{formatContext(m.contextLength)}</span>}
+                            </span>
+                          </div>
                         </div>
-                      </div>
-                    </td>
+                      </td>
+                      <td className="col-primary-score">
+                        <div className="primary-score-wrap">
+                          <div className="primary-score-top">
+                            <span className="score-main">{formatColValue(pVal, primaryCol)}</span>
+                            {m.ci != null && <span className="score-ci">±{m.ci}</span>}
+                          </div>
+                          <div className="score-bar-track">
+                            <motion.div
+                              className="score-bar-fill"
+                              initial={{ scaleX: 0 }}
+                              animate={{ scaleX: scaleVal }}
+                              transition={{
+                                ...TRANSITIONS.bar,
+                                delay: Math.min(i, 12) * 0.014,
+                              }}
+                            />
+                          </div>
+                        </div>
+                      </td>
 
                     {cols.slice(1).map((col) => {
                       const val = m.scores?.[col.key];
@@ -191,7 +203,8 @@ export function LeaderboardTable({
               })
             )}
           </tbody>
-        </table>
+          </table>
+        </motion.div>
       </div>
 
       <div id="table-footer" className="table-footer">

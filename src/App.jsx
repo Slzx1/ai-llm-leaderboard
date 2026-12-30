@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import NumberFlow, { NumberFlowGroup } from "@number-flow/react";
-import { SPRINGS, TAPS } from "./lib/motion";
+import { SPRINGS, TAPS, TRANSITIONS } from "./lib/motion";
 import {
   PAGE_STEP,
   PARETO_MODES,
@@ -320,13 +320,27 @@ export default function App() {
     });
   }, [data, navGroup]);
 
+  const [trackDirection, setTrackDirection] = useState(1);
+
   const switchTrack = useCallback(
     (nextId) => {
       if (!data?.tracks?.[nextId]) return;
       const t = data.tracks[nextId];
-      const grp = getNavGroupForTrack(nextId, data);
+      const prevGrp = activeTrack ? getNavGroupForTrack(activeTrack.id, data) : navGroup;
+      const nextGrp = getNavGroupForTrack(nextId, data);
+      if (prevGrp !== nextGrp) {
+        const order = ["index", "pareto", "arena"];
+        setTrackDirection(order.indexOf(nextGrp) >= order.indexOf(prevGrp) ? 1 : -1);
+      } else {
+        const ids = getNavGroupTracks(nextGrp, data);
+        const prevIdx = activeTrack ? ids.indexOf(activeTrack.id) : -1;
+        const nextIdx = ids.indexOf(nextId);
+        if (prevIdx >= 0 && nextIdx >= 0 && prevIdx !== nextIdx) {
+          setTrackDirection(nextIdx > prevIdx ? 1 : -1);
+        }
+      }
       setTrackId(nextId);
-      setLastTrackByGroup((prev) => ({ ...prev, [grp]: nextId }));
+      setLastTrackByGroup((prev) => ({ ...prev, [nextGrp]: nextId }));
       const primary = t.columns[0];
       setSortKey(primary.key);
       setSortDir(primary.lowerIsBetter ? "asc" : "desc");
@@ -335,7 +349,7 @@ export default function App() {
       setDrawerModelId(null);
       history.replaceState(null, "", `#${nextId}`);
     },
-    [data]
+    [data, activeTrack, navGroup]
   );
 
   const switchNavGroup = useCallback(
@@ -1110,7 +1124,7 @@ export default function App() {
             </div>
           </section>
 
-          {/* Dynamic Official-Logo Vendor Ribbon */}
+          {/* Dynamic Official-Logo Vendor Ribbon with Shared Sliding Pill */}
           {activeTrack && (
             <div
               id="vendor-ribbon"
@@ -1127,8 +1141,18 @@ export default function App() {
                   setVisibleCount(PAGE_STEP);
                 }}
               >
-                <span>全部</span>
-                <span className="vendor-chip-cnt">{sortedVendors.length}</span>
+                {vendor === "all" && (
+                  <motion.span
+                    layoutId="vendor-active-pill"
+                    className="vendor-pill-bg"
+                    transition={SPRINGS.pill}
+                    aria-hidden="true"
+                  />
+                )}
+                <span className="vendor-chip-inner">
+                  <span>全部</span>
+                  <span className="vendor-chip-cnt">{sortedVendors.length}</span>
+                </span>
               </motion.button>
 
               {sortedVendors.length > 10 && (
@@ -1144,11 +1168,12 @@ export default function App() {
 
               {sortedVendors.map(([vid, cnt]) => {
                 const v = getVendor(data, vid);
+                const isActive = vendor === vid;
                 return (
                   <motion.button
                     key={vid}
                     type="button"
-                    className={`vendor-chip${vendor === vid ? " is-active" : ""}`}
+                    className={`vendor-chip${isActive ? " is-active" : ""}`}
                     data-vendor={vid}
                     whileTap={TAPS.chip}
                     onClick={() => {
@@ -1156,37 +1181,59 @@ export default function App() {
                       setVisibleCount(PAGE_STEP);
                     }}
                   >
-                    {v.icon && <img src={v.icon} alt={v.name} data-mono={v.mono ? "true" : "false"} loading="lazy" />}
-                    <span>{v.name}</span>
-                    <span className="vendor-chip-cnt">{cnt}</span>
+                    {isActive && (
+                      <motion.span
+                        layoutId="vendor-active-pill"
+                        className="vendor-pill-bg"
+                        transition={SPRINGS.pill}
+                        aria-hidden="true"
+                      />
+                    )}
+                    <span className="vendor-chip-inner">
+                      {v.icon && <img src={v.icon} alt={v.name} data-mono={v.mono ? "true" : "false"} loading="lazy" />}
+                      <span>{v.name}</span>
+                      <span className="vendor-chip-cnt">{cnt}</span>
+                    </span>
                   </motion.button>
                 );
               })}
             </div>
           )}
 
-          {/* Interactive Pareto Frontier Chart */}
-          {activeTrack?.isParetoTrack && pareto && (
-            <ParetoChart
-              data={data}
-              pareto={pareto}
-              paretoMode={paretoMode}
-              paretoScale={paretoScale}
-              paretoOnly={paretoOnly}
-              onModeChange={(nextMode) => {
-                setParetoMode(nextMode);
-                setParetoScale(PARETO_MODES[nextMode].defaultScale);
-              }}
-              onScaleChange={setParetoScale}
-              onSelectModel={setDrawerModelId}
-            />
-          )}
+          {/* Interactive Pareto Frontier Chart with Silky Height/Opacity Reveal */}
+          <AnimatePresence initial={false}>
+            {activeTrack?.isParetoTrack && pareto && (
+              <motion.div
+                key="pareto-stage-reveal"
+                initial={{ opacity: 0, height: 0, scale: 0.985 }}
+                animate={{ opacity: 1, height: "auto", scale: 1 }}
+                exit={{ opacity: 0, height: 0, scale: 0.985 }}
+                transition={TRANSITIONS.collapse}
+                style={{ overflow: "hidden", willChange: "transform, opacity" }}
+              >
+                <ParetoChart
+                  data={data}
+                  pareto={pareto}
+                  paretoMode={paretoMode}
+                  paretoScale={paretoScale}
+                  paretoOnly={paretoOnly}
+                  onModeChange={(nextMode) => {
+                    setParetoMode(nextMode);
+                    setParetoScale(PARETO_MODES[nextMode].defaultScale);
+                  }}
+                  onScaleChange={setParetoScale}
+                  onSelectModel={setDrawerModelId}
+                />
+              </motion.div>
+            )}
+          </AnimatePresence>
 
           {/* Leaderboard Table */}
           {activeTrack ? (
             <LeaderboardTable
               data={data}
               track={activeTrack}
+              trackDirection={trackDirection}
               models={displayModels}
               visibleCount={visibleCount}
               globalStats={globalStats}
