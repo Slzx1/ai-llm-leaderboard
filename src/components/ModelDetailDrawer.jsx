@@ -1,7 +1,7 @@
 import React, { useMemo } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import NumberFlow, { NumberFlowGroup } from "@number-flow/react";
-import { SPRINGS, TAPS, TRANSITIONS } from "../lib/motion";
+import { OVERLAY_MOTION, SPRINGS, TAPS, TRANSITIONS } from "../lib/motion";
 import {
   computeAbsoluteBarPercent,
   computeColumnStats,
@@ -69,10 +69,7 @@ export function ModelDetailDrawer({
           <motion.div
             key="drawer-backdrop"
             className="drawer-backdrop"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0, transition: TRANSITIONS.exitFast }}
-            transition={TRANSITIONS.scrim}
+            {...OVERLAY_MOTION.scrim}
             onClick={onClose}
           />
           <motion.aside
@@ -80,11 +77,7 @@ export function ModelDetailDrawer({
             id="detail-drawer"
             className="detail-drawer-wrap"
             aria-label="模型详情"
-            initial={{ x: "100%" }}
-            animate={{ x: 0 }}
-            exit={{ x: "100%", transition: TRANSITIONS.exitFast }}
-            transition={SPRINGS.drawer}
-            style={{ willChange: "transform" }}
+            {...OVERLAY_MOTION.drawer}
           >
             <LiquidGlassSurface variant="drawer" className="detail-drawer-glass">
               <div className="drawer-header">

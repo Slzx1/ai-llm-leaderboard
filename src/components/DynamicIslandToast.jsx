@@ -1,11 +1,11 @@
 import React from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { SPRINGS } from "../lib/motion";
+import { OVERLAY_MOTION, SPRINGS } from "../lib/motion";
 import { LiquidGlassSurface } from "./LiquidGlassSurface";
 
 /**
  * Apple Dynamic Island + Liquid Glass single-capsule toast:
- * Morphs width smoothly via Motion `layout` spring without stacking.
+ * Uses centralized OVERLAY_MOTION.toast (zero filter/will-change backdrop-root breakers).
  */
 export function DynamicIslandToast({ toast, onDismiss }) {
   return (
@@ -15,10 +15,7 @@ export function DynamicIslandToast({ toast, onDismiss }) {
           <motion.div
             key="dynamic-island"
             layout
-            initial={{ opacity: 0, y: -12, scale: 0.78, filter: "blur(4px)" }}
-            animate={{ opacity: 1, y: 0, scale: 1, filter: "blur(0px)" }}
-            exit={{ opacity: 0, y: -10, scale: 0.8, filter: "blur(3px)" }}
-            transition={SPRINGS.island}
+            {...OVERLAY_MOTION.toast}
             onClick={onDismiss}
             style={{ pointerEvents: "auto", cursor: "pointer" }}
           >
@@ -35,7 +32,7 @@ export function DynamicIslandToast({ toast, onDismiss }) {
                 className="toast-text"
                 initial={{ opacity: 0, y: 3 }}
                 animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.18 }}
+                transition={{ duration: 0.16 }}
               >
                 {toast.message}
               </motion.span>

@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { SPRINGS, TAPS, TRANSITIONS } from "../lib/motion";
+import { OVERLAY_MOTION, SPRINGS, TAPS } from "../lib/motion";
 import { LiquidGlassSurface } from "./LiquidGlassSurface";
+import { FluidCollapse } from "./FluidCollapse";
 import { SlidingSegmented } from "./SlidingSegmented";
 import { AnimatedCopyButton } from "./AnimatedCopyButton";
 
@@ -159,21 +160,14 @@ export function ExportModal({
           role="dialog"
           aria-modal="true"
           aria-labelledby="export-modal-title"
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0, transition: TRANSITIONS.exitFast }}
-          transition={TRANSITIONS.scrim}
+          {...OVERLAY_MOTION.scrim}
           onClick={(e) => {
             if (e.target === e.currentTarget) onClose();
           }}
         >
           <motion.div
             className="modal-card-wrap modal-export"
-            initial={{ opacity: 0, scale: 0.96, y: 14 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.97, y: 8, transition: TRANSITIONS.exitFast }}
-            transition={SPRINGS.modal}
-            style={{ willChange: "transform, opacity" }}
+            {...OVERLAY_MOTION.modal}
           >
             <LiquidGlassSurface variant="modal" className="modal-card">
               <div className="modal-head">
@@ -236,139 +230,100 @@ export function ExportModal({
                       </div>
                     </div>
 
-                    <AnimatePresence initial={false}>
-                      {showTrack && (
-                        <motion.div
-                          key="export-track-field"
-                          className="export-collapse-wrap"
-                          initial={{ opacity: 0, height: 0 }}
-                          animate={{ opacity: 1, height: "auto" }}
-                          exit={{ opacity: 0, height: 0 }}
-                          transition={TRANSITIONS.collapse}
+                    <FluidCollapse open={showTrack} id="export-track-field" spaceAfter={14}>
+                      <div className="field-group">
+                        <label className="field-label" htmlFor="export-track-select">
+                          榜单
+                        </label>
+                        <select
+                          id="export-track-select"
+                          className="select-input"
+                          value={trackId}
+                          onChange={(e) => setTrackId(e.target.value)}
                         >
-                          <div className="export-collapse-inner">
-                            <div className="field-group">
-                              <label className="field-label" htmlFor="export-track-select">
-                                榜单
-                              </label>
-                              <select
-                                id="export-track-select"
-                                className="select-input"
-                                value={trackId}
-                                onChange={(e) => setTrackId(e.target.value)}
-                              >
-                                {trackOptions.map((id) => (
-                                  <option key={id} value={id}>
-                                    {data.tracks[id].name}
-                                  </option>
-                                ))}
-                              </select>
-                            </div>
-                          </div>
-                        </motion.div>
-                      )}
-                    </AnimatePresence>
+                          {trackOptions.map((id) => (
+                            <option key={id} value={id}>
+                              {data.tracks[id].name}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </FluidCollapse>
 
-                    <AnimatePresence initial={false}>
-                      {showTableOpts && (
-                        <motion.div
-                          key="export-table-opts"
-                          className="export-collapse-wrap"
-                          initial={{ opacity: 0, height: 0 }}
-                          animate={{ opacity: 1, height: "auto" }}
-                          exit={{ opacity: 0, height: 0 }}
-                          transition={TRANSITIONS.collapse}
-                        >
-                          <div className="export-collapse-inner">
-                            <div className="export-field-row">
-                              <div className="field-group">
-                                <label className="field-label" htmlFor="export-limit-select">
-                                  数量
-                                </label>
-                                <select
-                                  id="export-limit-select"
-                                  className="select-input"
-                                  value={limit}
-                                  onChange={(e) => setLimit(Number(e.target.value) || 20)}
-                                >
-                                  <option value={10}>Top 10</option>
-                                  <option value={20}>Top 20</option>
-                                  <option value={30}>Top 30</option>
-                                  <option value={50}>Top 50</option>
-                                </select>
-                              </div>
+                    <FluidCollapse open={showTableOpts} id="export-table-opts" spaceAfter={14}>
+                      <div className="export-field-row">
+                        <div className="field-group">
+                          <label className="field-label" htmlFor="export-limit-select">
+                            数量
+                          </label>
+                          <select
+                            id="export-limit-select"
+                            className="select-input"
+                            value={limit}
+                            onChange={(e) => setLimit(Number(e.target.value) || 20)}
+                          >
+                            <option value={10}>Top 10</option>
+                            <option value={20}>Top 20</option>
+                            <option value={30}>Top 30</option>
+                            <option value={50}>Top 50</option>
+                          </select>
+                        </div>
 
-                              <div className="field-group">
-                                <label className="field-label" htmlFor="export-scope-select">
-                                  范围
-                                </label>
-                                <select
-                                  id="export-scope-select"
-                                  className="select-input"
-                                  value={scope}
-                                  onChange={(e) => setScope(e.target.value)}
-                                >
-                                  <option value="current">当前筛选</option>
-                                  <option value="full">完整榜单</option>
-                                </select>
-                              </div>
-                            </div>
-                          </div>
-                        </motion.div>
-                      )}
-                    </AnimatePresence>
+                        <div className="field-group">
+                          <label className="field-label" htmlFor="export-scope-select">
+                            范围
+                          </label>
+                          <select
+                            id="export-scope-select"
+                            className="select-input"
+                            value={scope}
+                            onChange={(e) => setScope(e.target.value)}
+                          >
+                            <option value="current">当前筛选</option>
+                            <option value="full">完整榜单</option>
+                          </select>
+                        </div>
+                      </div>
+                    </FluidCollapse>
 
-                    <AnimatePresence initial={false}>
-                      {showParetoOpts && (
-                        <motion.div
-                          key="export-pareto-opts"
-                          className="export-collapse-wrap"
-                          initial={{ opacity: 0, height: 0 }}
-                          animate={{ opacity: 1, height: "auto" }}
-                          exit={{ opacity: 0, height: 0 }}
-                          transition={TRANSITIONS.collapse}
-                        >
-                          <div className="export-collapse-inner">
-                            <div className="export-field-row">
-                              <div className="field-group">
-                                <label className="field-label" htmlFor="export-pareto-mode">
-                                  横轴
-                                </label>
-                                <select
-                                  id="export-pareto-mode"
-                                  className="select-input"
-                                  value={paretoMode}
-                                  onChange={(e) => {
-                                    const next = e.target.value;
-                                    setParetoMode(next);
-                                    setParetoScale(next === "outputSpeed" ? "linear" : "log");
-                                  }}
-                                >
-                                  <option value="priceBlended">$/1M</option>
-                                  <option value="costPerTask">$/Task</option>
-                                  <option value="outputSpeed">tok/s</option>
-                                </select>
-                              </div>
+                    <FluidCollapse open={showParetoOpts} id="export-pareto-opts" spaceAfter={14}>
+                      <div className="export-field-row">
+                        <div className="field-group">
+                          <label className="field-label" htmlFor="export-pareto-mode">
+                            横轴
+                          </label>
+                          <select
+                            id="export-pareto-mode"
+                            className="select-input"
+                            value={paretoMode}
+                            onChange={(e) => {
+                              const next = e.target.value;
+                              setParetoMode(next);
+                              setParetoScale(next === "outputSpeed" ? "linear" : "log");
+                            }}
+                          >
+                            <option value="priceBlended">$/1M</option>
+                            <option value="costPerTask">$/Task</option>
+                            <option value="outputSpeed">tok/s</option>
+                          </select>
+                        </div>
 
-                              <div className="field-group">
-                                <label className="field-label" htmlFor="export-pareto-scale">
-                                  刻度
-                                </label>
-                                <select
-                                  id="export-pareto-scale"
-                                  className="select-input"
-                                  value={paretoScale}
-                                  onChange={(e) => setParetoScale(e.target.value)}
-                                >
-                                  <option value="log">Log</option>
-                                  <option value="linear">Linear</option>
-                                </select>
-                              </div>
-                            </div>
-                          </div>
-                        </motion.div>
-                      )}
-                    </AnimatePresence>
+                        <div className="field-group">
+                          <label className="field-label" htmlFor="export-pareto-scale">
+                            刻度
+                          </label>
+                          <select
+                            id="export-pareto-scale"
+                            className="select-input"
+                            value={paretoScale}
+                            onChange={(e) => setParetoScale(e.target.value)}
+                          >
+                            <option value="log">Log</option>
+                            <option value="linear">Linear</option>
+                          </select>
+                        </div>
+                      </div>
+                    </FluidCollapse>
 
                     <div className="export-section">
                       <div className="field-group">

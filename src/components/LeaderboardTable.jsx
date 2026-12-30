@@ -1,5 +1,5 @@
-import React from "react";
-import { motion } from "motion/react";
+import React, { useEffect, useRef, useState } from "react";
+import { LayoutGroup, motion } from "motion/react";
 import NumberFlow, { NumberFlowGroup } from "@number-flow/react";
 import { SPRINGS, TAPS, TRANSITIONS } from "../lib/motion";
 import {
@@ -35,8 +35,31 @@ export function LeaderboardTable({
   const slice = models.slice(0, visibleCount);
   const remaining = models.length - slice.length;
   const pGlobal = primaryCol ? globalStats[primaryCol.key] : null;
-  // Enable FLIP layout reordering when visible rows are <= 60 for locked 120fps
-  const enableRowFlip = slice.length <= 60;
+
+  // Only enable row FLIP when user explicitly sorts within the same track;
+  // prevents 25-row layout projection from fighting above-table FluidCollapse unfolds!
+  const prevTrackRef = useRef(track.id);
+  const prevSortRef = useRef(`${sortKey}:${sortDir}`);
+  const [allowRowFlip, setAllowRowFlip] = useState(false);
+
+  useEffect(() => {
+    const sortSig = `${sortKey}:${sortDir}`;
+    if (prevTrackRef.current !== track.id) {
+      prevTrackRef.current = track.id;
+      prevSortRef.current = sortSig;
+      setAllowRowFlip(false);
+      return undefined;
+    }
+    if (prevSortRef.current !== sortSig) {
+      prevSortRef.current = sortSig;
+      setAllowRowFlip(true);
+      const timer = setTimeout(() => setAllowRowFlip(false), 450);
+      return () => clearTimeout(timer);
+    }
+    return undefined;
+  }, [track.id, sortKey, sortDir]);
+
+  const enableRowFlip = allowRowFlip && slice.length <= 60;
 
   const renderArrow = (key) => {
     if (sortKey !== key) return <span className="sort-arrow">⇅</span>;
@@ -55,75 +78,75 @@ export function LeaderboardTable({
   return (
     <section className="surface-card table-card" aria-label="排行榜">
       <div className="table-scroll">
-        <motion.div
-          key={track.id}
-          initial={trackDirection === 0 ? { opacity: 0.65 } : { opacity: 0, x: trackDirection * 16 }}
-          animate={{ opacity: 1, x: 0 }}
-          transition={TRANSITIONS.view}
-          style={{ willChange: "transform, opacity" }}
-        >
-          <table className="lb-table" id="leaderboard-table">
-            <thead id="table-head">
-              <tr>
-                <th className="col-check" title="勾选最多 4 款对比" />
-                <th className="col-rank">#</th>
-                <th className="col-model">Model</th>
-                {cols.map((col, idx) => {
-                  const sorted = sortKey === col.key;
-                  return (
-                    <th
-                      key={col.key}
-                      className={`${idx === 0 ? "col-primary-score" : "th-right"} sortable${sorted ? " sorted" : ""}`}
-                      data-sort={col.key}
-                      title={col.tooltip || col.label}
-                      onClick={() => onSort(col.key)}
-                    >
-                      <span className="th-inner">
-                        {col.label} {renderArrow(col.key)}
-                      </span>
-                    </th>
-                  );
-                })}
-                {hasVotes && (
-                  <th
-                    className={`th-right sortable${sortKey === "votes" ? " sorted" : ""}`}
-                    data-sort="votes"
-                    onClick={() => onSort("votes")}
-                  >
-                    <span className="th-inner">Votes {renderArrow("votes")}</span>
-                  </th>
-                )}
-              </tr>
-            </thead>
-
-            <tbody id="table-body">
-              {slice.length === 0 ? (
+        <LayoutGroup id={`table-${track.id}`}>
+          <motion.div
+            key={track.id}
+            initial={trackDirection === 0 ? { opacity: 0.72 } : { opacity: 0, x: trackDirection * 16 }}
+            animate={{ opacity: 1, x: 0 }}
+            transition={TRANSITIONS.view}
+          >
+            <table className="lb-table" id="leaderboard-table">
+              <thead id="table-head">
                 <tr>
-                  <td colSpan={cols.length + (hasVotes ? 4 : 3)} className="empty-state">
-                    无匹配模型
-                  </td>
-                </tr>
-              ) : (
-                slice.map((m, i) => {
-                  const displayRank = i + 1;
-                  const rankCls =
-                    displayRank === 1 ? "rank-1" : displayRank === 2 ? "rank-2" : displayRank === 3 ? "rank-3" : "";
-                  const v = getVendor(data, m.vendor);
-                  const isCompared = compareIds.includes(m.id);
-                  const isParetoOpt = Boolean(paretoFrontierSet && paretoFrontierSet.has(m.id));
-                  const pVal = primaryCol ? m.scores?.[primaryCol.key] : null;
-                  const pct = primaryCol ? computeAbsoluteBarPercent(pVal, primaryCol, pGlobal) : 0;
-                  const scaleVal = Math.max(0, Math.min(1, pct / 100));
-
-                  return (
-                    <motion.tr
-                      key={m.id}
-                      layout={enableRowFlip ? "position" : false}
-                      transition={SPRINGS.row}
-                      data-model-id={m.id}
-                      className={isCompared ? "is-compared" : undefined}
-                      onClick={() => onOpenDrawer(m.id)}
+                  <th className="col-check" title="勾选最多 4 款对比" />
+                  <th className="col-rank">#</th>
+                  <th className="col-model">Model</th>
+                  {cols.map((col, idx) => {
+                    const sorted = sortKey === col.key;
+                    return (
+                      <th
+                        key={col.key}
+                        className={`${idx === 0 ? "col-primary-score" : "th-right"} sortable${sorted ? " sorted" : ""}`}
+                        data-sort={col.key}
+                        title={col.tooltip || col.label}
+                        onClick={() => onSort(col.key)}
+                      >
+                        <span className="th-inner">
+                          {col.label} {renderArrow(col.key)}
+                        </span>
+                      </th>
+                    );
+                  })}
+                  {hasVotes && (
+                    <th
+                      className={`th-right sortable${sortKey === "votes" ? " sorted" : ""}`}
+                      data-sort="votes"
+                      onClick={() => onSort("votes")}
                     >
+                      <span className="th-inner">Votes {renderArrow("votes")}</span>
+                    </th>
+                  )}
+                </tr>
+              </thead>
+
+              <tbody id="table-body">
+                {slice.length === 0 ? (
+                  <tr>
+                    <td colSpan={cols.length + (hasVotes ? 4 : 3)} className="empty-state">
+                      无匹配模型
+                    </td>
+                  </tr>
+                ) : (
+                  slice.map((m, i) => {
+                    const displayRank = i + 1;
+                    const rankCls =
+                      displayRank === 1 ? "rank-1" : displayRank === 2 ? "rank-2" : displayRank === 3 ? "rank-3" : "";
+                    const v = getVendor(data, m.vendor);
+                    const isCompared = compareIds.includes(m.id);
+                    const isParetoOpt = Boolean(paretoFrontierSet && paretoFrontierSet.has(m.id));
+                    const pVal = primaryCol ? m.scores?.[primaryCol.key] : null;
+                    const pct = primaryCol ? computeAbsoluteBarPercent(pVal, primaryCol, pGlobal) : 0;
+                    const scaleVal = Math.max(0, Math.min(1, pct / 100));
+
+                    return (
+                      <motion.tr
+                        key={m.id}
+                        layout={enableRowFlip ? "position" : false}
+                        transition={SPRINGS.row}
+                        data-model-id={m.id}
+                        className={isCompared ? "is-compared" : undefined}
+                        onClick={() => onOpenDrawer(m.id)}
+                      >
                       <td className="col-check" onClick={(e) => e.stopPropagation()}>
                         <input
                           type="checkbox"
@@ -217,8 +240,9 @@ export function LeaderboardTable({
                 })
               )}
             </tbody>
-          </table>
-        </motion.div>
+            </table>
+          </motion.div>
+        </LayoutGroup>
       </div>
 
       <div id="table-footer" className="table-footer">

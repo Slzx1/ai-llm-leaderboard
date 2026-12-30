@@ -24,6 +24,18 @@ const SCALE_ITEMS = [
   { value: "linear", label: "Linear" },
 ];
 
+function estimateInitialStageSize() {
+  if (typeof window === "undefined") return { width: 960, height: 410 };
+  const vw = window.innerWidth || 960;
+  const isMobile = vw <= 640;
+  if (isMobile) {
+    // 10px*2 main padding + 10px*2 card padding + 2px borders
+    return { width: Math.max(260, vw - 42), height: 300 };
+  }
+  const containerW = Math.min(1220, vw) - 40;
+  return { width: Math.max(300, containerW - 34), height: 410 };
+}
+
 export function ParetoChart({
   data,
   pareto,
@@ -35,7 +47,7 @@ export function ParetoChart({
   onSelectModel,
 }) {
   const stageRef = useRef(null);
-  const [stageSize, setStageSize] = useState(null);
+  const [stageSize, setStageSize] = useState(estimateInitialStageSize);
   const [hovered, setHovered] = useState(null);
 
   // Imperative 120fps DOM refs — ZERO React re-renders during coordinate morph flight
@@ -49,7 +61,7 @@ export function ParetoChart({
   const envelopeRef = useRef(null);
   const rafRef = useRef(null);
 
-  // Synchronously measure stage before first paint so mobile never renders fake 960px coordinates
+  // Fine-tune stage size on actual DOM box & window resize (snaps silently without fake data-morph flight)
   useLayoutEffect(() => {
     const node = stageRef.current;
     if (!node) return;
@@ -60,7 +72,7 @@ export function ParetoChart({
         setStageSize((prev) => {
           const nw = Math.max(260, Math.round(w));
           const nh = Math.max(240, Math.round(h));
-          if (!prev || Math.abs(prev.width - nw) > 2 || Math.abs(prev.height - nh) > 2) {
+          if (Math.abs(prev.width - nw) > 2 || Math.abs(prev.height - nh) > 2) {
             return { width: nw, height: nh };
           }
           return prev;
@@ -81,25 +93,6 @@ export function ParetoChart({
 
   const layout = useMemo(() => {
     const { cfg, valid, frontier, frontierSet, dominatorMap } = pareto;
-    if (!stageSize) {
-      return {
-        ready: false,
-        cfg,
-        valid,
-        frontier,
-        frontierSet,
-        dominatorMap,
-        width: 0,
-        height: 0,
-        pad: { top: 24, right: 28, bottom: 44, left: 50 },
-        plotW: 0,
-        plotH: 0,
-        xTicks: [],
-        yTicks: [],
-        targetCoords: new Map(),
-        labels: new Map(),
-      };
-    }
     const { width, height } = stageSize;
     const pad = { top: 24, right: 28, bottom: 44, left: 50 };
     const plotW = Math.max(120, width - pad.left - pad.right);

@@ -213,7 +213,16 @@ button:focus-visible, a:focus-visible, [role="tab"]:focus-visible, select:focus-
   pointer-events: none;
 }
 
-.lg-pill .lg-backdrop {
+.lg-refract {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+.lg-pill .lg-backdrop,
+.lg-dock .lg-backdrop {
   background: var(--lg-tint-pill);
 }
 
@@ -620,16 +629,20 @@ button:focus-visible, a:focus-visible, [role="tab"]:focus-visible, select:focus-
   min-width: 0;
 }
 
-.subnav-collapse-wrap,
-.pareto-reveal-wrap,
-.filter-collapse-wrap {
-  overflow: hidden;
-  will-change: height, opacity;
+/* Universal Zero-Hitch Grid Collapse Primitive */
+.fluid-collapse {
+  display: grid;
+  min-width: 0;
 }
 
-.subnav-collapse-inner,
-.pareto-reveal-inner {
-  padding-bottom: 12px;
+.fluid-collapse-track {
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.fluid-collapse-inner {
+  min-width: 0;
 }
 
 /* ---------- Sub-Track Row & Inline Telemetry ---------- */

@@ -1,7 +1,7 @@
 import React from "react";
 import { AnimatePresence, motion } from "motion/react";
 import NumberFlow from "@number-flow/react";
-import { SPRINGS, TAPS, TRANSITIONS } from "../lib/motion";
+import { OVERLAY_MOTION, SPRINGS, TAPS } from "../lib/motion";
 import { getVendor, shortCompareName } from "../lib/leaderboard";
 import { LiquidGlassSurface } from "./LiquidGlassSurface";
 
@@ -14,11 +14,7 @@ export function CompareDock({ data, models, onRemove, onClear, onOpenCompare }) 
           id="compare-dock"
           className="compare-dock-wrap"
           aria-live="polite"
-          initial={{ y: 84, opacity: 0, scale: 0.95 }}
-          animate={{ y: 0, opacity: 1, scale: 1 }}
-          exit={{ y: 76, opacity: 0, scale: 0.96, transition: TRANSITIONS.exitFast }}
-          transition={SPRINGS.island}
-          style={{ willChange: "transform, opacity" }}
+          {...OVERLAY_MOTION.dock}
         >
           <LiquidGlassSurface variant="dock" className="compare-dock-glass">
             <div className="compare-dock-chips" id="compare-dock-chips">

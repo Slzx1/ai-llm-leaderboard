@@ -1,10 +1,19 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from "react";
 
 /**
- * Generates a high-precision Apple Liquid Glass optical edge-refraction displacement map
- * (rounded-rectangle SDF + Fresnel edge-bend physics), cached by quantized aspect ratio.
- * Single-pass GPU feDisplacementMap delivers authentic edge bending at 120fps.
+ * Feature detection: only Desktop Chromium reliably supports SVG url(#...)
+ * inside backdrop-filter without dropping the frosted blur pass.
+ * Android WebView, iOS Safari, and Firefox use pure hardware-composited
+ * frosted glass + specular rim highlight so blur NEVER disappears.
  */
+function supportsDesktopSvgBackdrop() {
+  if (typeof navigator === "undefined" || typeof window === "undefined") return false;
+  const ua = navigator.userAgent || "";
+  const isMobile = /Android|iPhone|iPad|iPod|Mobile|wv\)/i.test(ua);
+  const isChromium = /Chrome\/\d+|Edg\/\d+/i.test(ua) && !/Firefox/i.test(ua);
+  return isChromium && !isMobile;
+}
+
 const displacementCache = new Map();
 
 function smoothstep(edge0, edge1, x) {
@@ -84,20 +93,22 @@ function createLiquidDisplacementMap(width, height, radius, edgeBand = 0.24) {
   return url;
 }
 
-/**
- * Per-variant GPU budget calibration:
- * - topbar / pill / dock: single-pass SVG feDisplacementMap lens refraction + blur + saturate
- * - modal / drawer: pure compositor-native frosted glass + pointer-reactive specular rim
- *   (avoids full-viewport SVG readback during spring entrance/exit so animations hold 120fps)
- */
 const VARIANT_CONFIG = {
-  topbar: { useSvgLens: true, scale: 18, blur: 16, saturation: 185, radius: 0, edgeBand: 0.3 },
-  pill: { useSvgLens: true, scale: 28, blur: 18, saturation: 192, radius: 999, edgeBand: 0.38 },
-  dock: { useSvgLens: true, scale: 24, blur: 18, saturation: 190, radius: 22, edgeBand: 0.28 },
-  modal: { useSvgLens: false, scale: 0, blur: 22, saturation: 185, radius: 18, edgeBand: 0.14 },
-  drawer: { useSvgLens: false, scale: 0, blur: 22, saturation: 185, radius: 0, edgeBand: 0.14 },
+  topbar: { useSvgLens: true, scale: 16, blur: 20, saturation: 185, radius: 0, edgeBand: 0.3 },
+  pill: { useSvgLens: true, scale: 22, blur: 22, saturation: 192, radius: 999, edgeBand: 0.36 },
+  dock: { useSvgLens: true, scale: 20, blur: 22, saturation: 190, radius: 22, edgeBand: 0.28 },
+  modal: { useSvgLens: false, scale: 0, blur: 24, saturation: 185, radius: 18, edgeBand: 0.14 },
+  drawer: { useSvgLens: false, scale: 0, blur: 24, saturation: 185, radius: 0, edgeBand: 0.14 },
 };
 
+/**
+ * Single Source of Truth Apple Liquid Glass Surface:
+ * - Layer 1 (.lg-backdrop): Guaranteed hardware frosted blur + saturate on ALL browsers
+ *   (Android WebView, Mobile Chrome, Safari, Firefox, Desktop Chromium) — never mixes
+ *   url(#...) so blur can NEVER fail or turn transparent!
+ * - Layer 2 (.lg-refract): Optional Desktop-Chromium-only SVG edge lens refraction layer
+ * - Layer 3 (.lg-rim): Zero-rerender pointer-reactive specular bevel rim
+ */
 export function LiquidGlassSurface({
   as: Tag = "div",
   variant = "pill",
@@ -112,10 +123,11 @@ export function LiquidGlassSurface({
   const hostRef = useRef(null);
   const rafPointerRef = useRef(null);
   const cfg = VARIANT_CONFIG[variant] || VARIANT_CONFIG.pill;
+  const allowSvgLens = useMemo(() => cfg.useSvgLens && supportsDesktopSvgBackdrop(), [cfg.useSvgLens]);
   const [size, setSize] = useState({ w: 320, h: 64 });
 
   useEffect(() => {
-    if (!cfg.useSvgLens) return undefined;
+    if (!allowSvgLens) return undefined;
     const node = hostRef.current;
     if (!node || typeof ResizeObserver === "undefined") return undefined;
     const update = () => {
@@ -132,7 +144,7 @@ export function LiquidGlassSurface({
     const ro = new ResizeObserver(update);
     ro.observe(node);
     return () => ro.disconnect();
-  }, [cfg.useSvgLens]);
+  }, [allowSvgLens]);
 
   useEffect(() => {
     return () => {
@@ -141,11 +153,10 @@ export function LiquidGlassSurface({
   }, []);
 
   const mapUrl = useMemo(
-    () => (cfg.useSvgLens ? createLiquidDisplacementMap(size.w, size.h, cfg.radius, cfg.edgeBand) : ""),
-    [cfg.useSvgLens, size.w, size.h, cfg.radius, cfg.edgeBand]
+    () => (allowSvgLens ? createLiquidDisplacementMap(size.w, size.h, cfg.radius, cfg.edgeBand) : ""),
+    [allowSvgLens, size.w, size.h, cfg.radius, cfg.edgeBand]
   );
 
-  // Imperative zero-re-render pointer tracking via CSS custom properties (120fps safe)
   const handlePointerMove = (e) => {
     if (!interactive || !hostRef.current) return;
     const clientX = e.clientX;
@@ -165,6 +176,8 @@ export function LiquidGlassSurface({
     });
   };
 
+  const frostCss = `blur(${cfg.blur}px) saturate(${cfg.saturation}%)`;
+
   return (
     <Tag
       ref={hostRef}
@@ -173,16 +186,15 @@ export function LiquidGlassSurface({
       onPointerMove={interactive ? handlePointerMove : undefined}
       {...rest}
     >
-      {/* Single-pass optical refraction SVG filter (3x faster than 3-channel split) */}
-      {cfg.useSvgLens && mapUrl && (
+      {allowSvgLens && mapUrl && (
         <svg className="lg-svg-defs" width="0" height="0" aria-hidden="true">
           <defs>
             <filter
               id={filterId}
-              x="-8%"
-              y="-8%"
-              width="116%"
-              height="116%"
+              x="-6%"
+              y="-6%"
+              width="112%"
+              height="112%"
               colorInterpolationFilters="sRGB"
             >
               <feImage
@@ -206,20 +218,28 @@ export function LiquidGlassSurface({
         </svg>
       )}
 
-      {/* Optical backdrop refraction layer */}
+      {/* Layer 1: Guaranteed hardware-composited frosted glass on ALL platforms */}
       <span
         className="lg-backdrop"
         aria-hidden="true"
         style={{
-          backdropFilter:
-            cfg.useSvgLens && mapUrl
-              ? `url(#${filterId}) blur(${cfg.blur}px) saturate(${cfg.saturation}%)`
-              : `blur(${cfg.blur}px) saturate(${cfg.saturation}%)`,
-          WebkitBackdropFilter: `blur(${cfg.blur}px) saturate(${cfg.saturation}%)`,
+          backdropFilter: frostCss,
+          WebkitBackdropFilter: frostCss,
         }}
       />
 
-      {/* Specular rim refraction highlight layer */}
+      {/* Layer 2: Progressive Desktop-Chromium edge refraction (non-destructive) */}
+      {allowSvgLens && mapUrl && (
+        <span
+          className="lg-refract"
+          aria-hidden="true"
+          style={{
+            backdropFilter: `url(#${filterId})`,
+          }}
+        />
+      )}
+
+      {/* Layer 3: Pointer-reactive specular rim bevel highlight */}
       <span className="lg-rim" aria-hidden="true" />
 
       {/* Crisp foreground content */}

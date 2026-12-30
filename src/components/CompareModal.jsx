@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { BEZIERS, SPRINGS, TAPS, TRANSITIONS } from "../lib/motion";
+import { BEZIERS, OVERLAY_MOTION, TAPS } from "../lib/motion";
 import {
   COMPARE_COLORS,
   computeAbsoluteBarPercent,
@@ -228,21 +228,14 @@ export function CompareModal({
           role="dialog"
           aria-modal="true"
           aria-labelledby="compare-modal-title"
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0, transition: TRANSITIONS.exitFast }}
-          transition={TRANSITIONS.scrim}
+          {...OVERLAY_MOTION.scrim}
           onClick={(e) => {
             if (e.target === e.currentTarget) onClose();
           }}
         >
           <motion.div
             className="modal-card-wrap modal-wide"
-            initial={{ opacity: 0, scale: 0.96, y: 14 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.97, y: 8, transition: TRANSITIONS.exitFast }}
-            transition={SPRINGS.modal}
-            style={{ willChange: "transform, opacity" }}
+            {...OVERLAY_MOTION.modal}
           >
             <LiquidGlassSurface variant="modal" className="modal-card">
               <div className="modal-head">
