@@ -428,5 +428,10 @@
     "icon": "assets/icons/depthfirst.svg",
     "mono": true,
     "source": "https://artificialanalysis.ai/img/logos/depthfirst.svg"
+  },
+  "china-telecom-ai": {
+    "icon": "assets/icons/china-telecom-ai.svg",
+    "mono": false,
+    "source": "https://artificialanalysis.ai/img/logos/china-telecom.svg"
   }
 }
