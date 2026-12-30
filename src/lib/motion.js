@@ -34,8 +34,8 @@ export const TRANSITIONS = {
   bar: { duration: 0.54, ease: APPLE_EASE },
   // View / track directional content glide
   view: { duration: 0.32, ease: APPLE_EASE },
-  // Smooth container expand / collapse (Pareto stage, Mobile filter, Sub-track strip)
-  collapse: { duration: 0.38, ease: APPLE_EASE },
+  // Smooth container expand / collapse (Apple iOS sheet curve: continuous finish, zero flat stall tail)
+  collapse: { duration: 0.3, ease: [0.32, 0.72, 0, 1] },
   // Backdrop scrim fade (GPU opacity only)
   scrim: { duration: 0.24, ease: APPLE_EASE },
   // Crisp asymmetric exit for overlays

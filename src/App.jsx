@@ -909,7 +909,7 @@ export default function App() {
         {/* Main Workspace */}
         <main className="main-content">
           {/* Sub-Track Sliding Strip + NumberFlow Inline Telemetry */}
-          <div id="subnav-row" className="subnav-row">
+          <div id="subnav-row" className={`subnav-row${subTrackItems.length <= 1 ? " is-subtrack-empty" : ""}`}>
             {subTrackItems.length > 1 && (
               <div className="subtrack-scroll">
                 <SlidingSegmented
@@ -1200,60 +1200,64 @@ export default function App() {
             </div>
           )}
 
-          {/* Interactive Pareto Frontier Chart with Silky Height/Opacity Reveal */}
-          <AnimatePresence initial={false}>
-            {activeTrack?.isParetoTrack && pareto && (
-              <motion.div
-                key="pareto-stage-reveal"
-                initial={{ opacity: 0, height: 0, scale: 0.985 }}
-                animate={{ opacity: 1, height: "auto", scale: 1 }}
-                exit={{ opacity: 0, height: 0, scale: 0.985 }}
-                transition={TRANSITIONS.collapse}
-                style={{ overflow: "hidden", willChange: "transform, opacity" }}
-              >
-                <ParetoChart
-                  data={data}
-                  pareto={pareto}
-                  paretoMode={paretoMode}
-                  paretoScale={paretoScale}
-                  paretoOnly={paretoOnly}
-                  onModeChange={(nextMode) => {
-                    setParetoMode(nextMode);
-                    setParetoScale(PARETO_MODES[nextMode].defaultScale);
-                  }}
-                  onScaleChange={setParetoScale}
-                  onSelectModel={setDrawerModelId}
-                />
-              </motion.div>
-            )}
-          </AnimatePresence>
+          {/* Zero-gap stack so collapsing ParetoChart glides smoothly to 0px with zero flex-gap jump */}
+          <div className="content-stack">
+            <AnimatePresence initial={false}>
+              {activeTrack?.isParetoTrack && pareto && (
+                <motion.div
+                  key="pareto-stage-reveal"
+                  className="pareto-reveal-wrap"
+                  initial={{ opacity: 0, height: 0 }}
+                  animate={{ opacity: 1, height: "auto" }}
+                  exit={{ opacity: 0, height: 0 }}
+                  transition={TRANSITIONS.collapse}
+                >
+                  <div className="pareto-reveal-inner">
+                    <ParetoChart
+                      data={data}
+                      pareto={pareto}
+                      paretoMode={paretoMode}
+                      paretoScale={paretoScale}
+                      paretoOnly={paretoOnly}
+                      onModeChange={(nextMode) => {
+                        setParetoMode(nextMode);
+                        setParetoScale(PARETO_MODES[nextMode].defaultScale);
+                      }}
+                      onScaleChange={setParetoScale}
+                      onSelectModel={setDrawerModelId}
+                    />
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
 
-          {/* Leaderboard Table */}
-          {activeTrack ? (
-            <LeaderboardTable
-              data={data}
-              track={activeTrack}
-              trackDirection={trackDirection}
-              models={displayModels}
-              visibleCount={visibleCount}
-              globalStats={globalStats}
-              paretoFrontierSet={pareto?.frontierSet || null}
-              sortKey={sortKey}
-              sortDir={sortDir}
-              compareIds={compareIds}
-              onSort={handleSort}
-              onToggleCompare={toggleCompare}
-              onOpenDrawer={setDrawerModelId}
-              onLoadMore={() => setVisibleCount((c) => c + PAGE_STEP)}
-              onLoadAll={() => setVisibleCount(displayModels.length)}
-            />
-          ) : (
-            <section className="surface-card table-card">
-              <div className="empty-state">
-                {loadFailed ? "加载失败，请点击右上角刷新" : "加载中…"}
-              </div>
-            </section>
-          )}
+            {/* Leaderboard Table */}
+            {activeTrack ? (
+              <LeaderboardTable
+                data={data}
+                track={activeTrack}
+                trackDirection={trackDirection}
+                models={displayModels}
+                visibleCount={visibleCount}
+                globalStats={globalStats}
+                paretoFrontierSet={pareto?.frontierSet || null}
+                sortKey={sortKey}
+                sortDir={sortDir}
+                compareIds={compareIds}
+                onSort={handleSort}
+                onToggleCompare={toggleCompare}
+                onOpenDrawer={setDrawerModelId}
+                onLoadMore={() => setVisibleCount((c) => c + PAGE_STEP)}
+                onLoadAll={() => setVisibleCount(displayModels.length)}
+              />
+            ) : (
+              <section className="surface-card table-card">
+                <div className="empty-state">
+                  {loadFailed ? "加载失败，请点击右上角刷新" : "加载中…"}
+                </div>
+              </section>
+            )}
+          </div>
         </main>
 
         {/* Minimal 1-Line Footer */}

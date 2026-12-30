@@ -612,6 +612,22 @@ button:focus-visible, a:focus-visible, [role="tab"]:focus-visible, select:focus-
   gap: 12px;
 }
 
+.content-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  min-width: 0;
+}
+
+.pareto-reveal-wrap {
+  overflow: hidden;
+  will-change: height, opacity;
+}
+
+.pareto-reveal-inner {
+  padding-bottom: 12px;
+}
+
 /* ---------- Sub-Track Row & Inline Telemetry ---------- */
 .subnav-row {
   display: flex;
@@ -2069,7 +2085,14 @@ button:focus-visible, a:focus-visible, [role="tab"]:focus-visible, select:focus-
   align-items: start;
 }
 
+.compare-grid > * {
+  min-width: 0;
+  max-width: 100%;
+}
+
 .radar-wrap {
+  width: 100%;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -2078,6 +2101,20 @@ button:focus-visible, a:focus-visible, [role="tab"]:focus-visible, select:focus-
   border-radius: var(--radius-md);
   background: color-mix(in srgb, var(--bg-subtle) 82%, transparent);
   border: 1px solid var(--border);
+  overflow: hidden;
+}
+
+.radar-wrap canvas {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+
+.compare-table-scroll {
+  width: 100%;
+  min-width: 0;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
 }
 
 .radar-legend {
@@ -2471,12 +2508,71 @@ button:focus-visible, a:focus-visible, [role="tab"]:focus-visible, select:focus-
     gap: 9px;
   }
 
+  .pareto-reveal-inner {
+    padding-bottom: 9px;
+  }
+
   .subnav-row {
     gap: 6px;
   }
 
+  .subnav-row.is-subtrack-empty {
+    display: none;
+  }
+
   .subnav-meta {
     display: none;
+  }
+
+  .modal-backdrop {
+    padding: 10px;
+  }
+
+  .modal-head {
+    padding: 12px 14px;
+  }
+
+  .modal-body {
+    padding: 12px;
+  }
+
+  .compare-grid {
+    gap: 14px;
+  }
+
+  .radar-wrap {
+    padding: 10px 6px 12px;
+    gap: 8px;
+  }
+
+  .radar-legend {
+    gap: 6px 10px;
+    font-size: 11px;
+    padding: 0 4px;
+  }
+
+  .compare-table {
+    font-size: 11.5px;
+  }
+
+  .compare-table th,
+  .compare-table td {
+    padding: 7px 6px;
+  }
+
+  .compare-table thead th:not(:first-child) {
+    white-space: normal;
+    line-height: 1.25;
+    font-size: 11px;
+    min-width: 84px;
+    max-width: 118px;
+    vertical-align: bottom;
+  }
+
+  .compare-table td:first-child {
+    max-width: 110px;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .seg-btn {

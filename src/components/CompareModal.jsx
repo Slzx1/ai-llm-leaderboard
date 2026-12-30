@@ -11,26 +11,47 @@ import {
 } from "../lib/leaderboard";
 import { LiquidGlassSurface } from "./LiquidGlassSurface";
 
+function wrapRadarLabel(ctx, label, maxWidth) {
+  if (ctx.measureText(label).width <= maxWidth) return [label];
+  // Split at space or hyphen cleanly into at most 2 lines
+  const spaceIdx = label.lastIndexOf(" ");
+  if (spaceIdx > 0) {
+    return [label.slice(0, spaceIdx), label.slice(spaceIdx + 1)];
+  }
+  const dashIdx = label.indexOf("-");
+  if (dashIdx > 0 && dashIdx < label.length - 1) {
+    return [label.slice(0, dashIdx + 1), label.slice(dashIdx + 1)];
+  }
+  return [label];
+}
+
 function drawRadarFrame(canvas, cols, models, stats, progress, isDark) {
   const dpr = window.devicePixelRatio || 1;
   const wrap = canvas.parentElement;
-  const availW = wrap ? wrap.getBoundingClientRect().width - 20 : 326;
-  const size = Math.round(Math.max(250, Math.min(326, availW || 326)));
+  // Use clientWidth (immune to parent CSS transform: scale during modal entrance)
+  const wrapStyle = wrap ? getComputedStyle(wrap) : null;
+  const padX = wrapStyle
+    ? (parseFloat(wrapStyle.paddingLeft) || 0) + (parseFloat(wrapStyle.paddingRight) || 0)
+    : 16;
+  const availW = wrap && wrap.clientWidth > 0 ? wrap.clientWidth - padX : 320;
+  const size = Math.round(Math.max(220, Math.min(340, availW)));
+  const isCompact = size < 312;
+
   canvas.style.width = `${size}px`;
   canvas.style.height = `${size}px`;
-  canvas.width = size * dpr;
-  canvas.height = size * dpr;
+  canvas.width = Math.round(size * dpr);
+  canvas.height = Math.round(size * dpr);
   const ctx = canvas.getContext("2d");
   if (!ctx) return;
-  ctx.scale(dpr, dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
   const gridColor = isDark ? "rgba(248,250,252,0.12)" : "rgba(15,23,42,0.1)";
-  const labelColor = isDark ? "#94a3b8" : "#475569";
-  const ringTextColor = isDark ? "rgba(148,163,184,0.55)" : "rgba(71,85,105,0.55)";
+  const labelColor = isDark ? "#cbd5e1" : "#475569";
+  const ringTextColor = isDark ? "rgba(148,163,184,0.58)" : "rgba(71,85,105,0.55)";
 
   const cx = size / 2;
   const cy = size / 2;
-  const r = Math.round(size * 0.275);
+  const r = Math.round(size * (isCompact ? 0.245 : 0.27));
   const n = cols.length;
 
   for (let ring = 1; ring <= 4; ring++) {
@@ -48,14 +69,16 @@ function drawRadarFrame(canvas, cols, models, stats, progress, isDark) {
     ctx.lineWidth = 1;
     ctx.stroke();
 
-    ctx.font = "500 9px ui-monospace, SFMono-Regular, Menlo, monospace";
+    ctx.font = `500 ${isCompact ? 8.5 : 9}px ui-monospace, SFMono-Regular, Menlo, monospace`;
     ctx.fillStyle = ringTextColor;
     ctx.textAlign = "left";
     ctx.textBaseline = "middle";
     ctx.fillText(String(ring * 25), cx + 4, cy - rr + 1);
   }
 
-  ctx.font = '500 10.5px -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif';
+  const fontSize = isCompact ? 9.5 : 10.5;
+  const lineH = fontSize + 2.5;
+  ctx.font = `500 ${fontSize}px -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif`;
   ctx.fillStyle = labelColor;
   ctx.textBaseline = "middle";
 
@@ -69,13 +92,26 @@ function drawRadarFrame(canvas, cols, models, stats, progress, isDark) {
     ctx.strokeStyle = gridColor;
     ctx.stroke();
 
-    const label = cols[i].label;
-    const halfW = ctx.measureText(label).width / 2;
-    let lx = cx + cos * (r + 22);
-    const ly = cy + sin * (r + 17);
+    const rawLabel = cols[i].label;
+    const maxLblW = isCompact ? Math.max(66, size * 0.27) : 112;
+    const lines = wrapRadarLabel(ctx, rawLabel, maxLblW);
+    const maxLineW = Math.max(...lines.map((l) => ctx.measureText(l).width));
+    const halfW = maxLineW / 2;
+
+    const radialPadX = isCompact ? 18 : 22;
+    const radialPadY = isCompact ? 16 : 18;
+    let lx = cx + cos * (r + radialPadX);
+    let ly = cy + sin * (r + radialPadY);
+
     ctx.textAlign = "center";
     lx = Math.max(halfW + 6, Math.min(size - halfW - 6, lx));
-    ctx.fillText(label, lx, ly);
+    const halfBlockH = ((lines.length - 1) * lineH) / 2;
+    ly = Math.max(halfBlockH + 8, Math.min(size - halfBlockH - 8, ly));
+
+    lines.forEach((line, li) => {
+      const yOffset = (li - (lines.length - 1) / 2) * lineH;
+      ctx.fillText(line, lx, ly + yOffset);
+    });
   }
 
   // Animated Bézier Easing polygon sweep from center to target scores
@@ -131,6 +167,7 @@ export function CompareModal({
   useEffect(() => {
     if (!open || !computed?.canRadar) return;
     let rafId = null;
+    let animDone = false;
     const isDark = resolvedTheme === "dark";
     const t0 = performance.now();
     const duration = 620;
@@ -143,20 +180,31 @@ export function CompareModal({
       drawRadarFrame(canvas, computed.effectiveRadarCols, models, computed.stats, eased, isDark);
       if (raw < 1) {
         rafId = requestAnimationFrame(tick);
+      } else {
+        animDone = true;
+        rafId = null;
       }
     };
     rafId = requestAnimationFrame(tick);
 
-    const onResize = () => {
+    const redrawSettled = () => {
       const canvas = canvasRef.current;
-      if (canvas) {
+      if (canvas && animDone) {
         drawRadarFrame(canvas, computed.effectiveRadarCols, models, computed.stats, 1, isDark);
       }
     };
-    window.addEventListener("resize", onResize);
+
+    const wrap = canvasRef.current?.parentElement;
+    let ro = null;
+    if (wrap && typeof ResizeObserver !== "undefined") {
+      ro = new ResizeObserver(redrawSettled);
+      ro.observe(wrap);
+    }
+    window.addEventListener("resize", redrawSettled);
     return () => {
       if (rafId) cancelAnimationFrame(rafId);
-      window.removeEventListener("resize", onResize);
+      if (ro) ro.disconnect();
+      window.removeEventListener("resize", redrawSettled);
     };
   }, [open, computed, models, resolvedTheme]);
 
@@ -257,7 +305,7 @@ export function CompareModal({
                     </div>
                   )}
 
-                  <div style={{ overflowX: "auto" }}>
+                  <div className="compare-table-scroll">
                     <table className="compare-table">
                       <thead>
                         <tr>
