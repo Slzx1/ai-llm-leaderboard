@@ -2215,7 +2215,17 @@ button:focus-visible, a:focus-visible, [role="tab"]:focus-visible, select:focus-
 .export-controls {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 0;
+}
+
+.export-section,
+.export-collapse-inner {
+  padding-bottom: 14px;
+}
+
+.export-collapse-wrap {
+  overflow: hidden;
+  will-change: height, opacity;
 }
 
 .field-group {
@@ -2633,6 +2643,7 @@ button:focus-visible, a:focus-visible, [role="tab"]:focus-visible, select:focus-
 
   .search-card {
     padding: 6px 8px;
+    gap: 0;
     border-radius: var(--radius-md);
   }
 
@@ -2645,6 +2656,10 @@ button:focus-visible, a:focus-visible, [role="tab"]:focus-visible, select:focus-
     flex-shrink: 0;
   }
 
+  .filter-collapse-inner {
+    padding-top: 8px;
+  }
+
   .filter-controls {
     display: none;
     padding-top: 8px;
@@ -2654,7 +2669,7 @@ button:focus-visible, a:focus-visible, [role="tab"]:focus-visible, select:focus-
 
   .filter-controls.is-mobile-animated {
     display: flex;
-    margin-top: 8px;
+    margin-top: 0;
   }
 
   .vendor-select {

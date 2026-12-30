@@ -1111,7 +1111,8 @@ export default function App() {
                       exit={{ opacity: 0, height: 0 }}
                       transition={TRANSITIONS.collapse}
                     >
-                      <div className="filter-controls is-mobile-animated">
+                      <div className="filter-collapse-inner">
+                        <div className="filter-controls is-mobile-animated">
                         <SlidingSegmented
                           id="license-seg"
                           layoutId="license-pill"
@@ -1178,6 +1179,7 @@ export default function App() {
                             label="各厂最强"
                             title="每个厂商仅保留排名最高一款"
                           />
+                        </div>
                         </div>
                       </div>
                     </motion.div>
