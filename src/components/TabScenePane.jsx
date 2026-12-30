@@ -1,7 +1,7 @@
 import React, { useMemo } from "react";
-import { AnimatePresence, motion } from "motion/react";
+import { motion } from "motion/react";
 import NumberFlow, { NumberFlowGroup } from "@number-flow/react";
-import { NUMBER_FLOW_TIMING, SPRINGS, TAPS } from "../lib/motion";
+import { NUMBER_FLOW_TIMING, TAPS } from "../lib/motion";
 import {
   PAGE_STEP,
   PARETO_MODES,
@@ -18,7 +18,7 @@ import { SlidingSegmented } from "./SlidingSegmented";
 import { SpringToggleChip } from "./SpringToggleChip";
 import { VendorIcon } from "./VendorIcon";
 import { VendorRibbon } from "./VendorRibbon";
-import { FluidCollapse } from "./FluidCollapse";
+import { FluidCollapse, FluidInline } from "./FluidCollapse";
 import { ParetoChart } from "./ParetoChart";
 import { LeaderboardTable } from "./LeaderboardTable";
 
@@ -327,29 +327,25 @@ export const TabScenePane = React.memo(function TabScenePane({
               <circle cx="11" cy="11" r="8" />
               <path d="m21 21-4.3-4.3" />
             </svg>
-            <input
-              ref={isActive ? searchInputRef : undefined}
-              id={isActive ? "search-input" : undefined}
-              className="search-input"
-              type="search"
-              placeholder="搜索模型或厂商"
-              autoComplete="off"
-              spellCheck={false}
-              value={search}
-              onChange={(e) => onSearchChange(e.target.value)}
-            />
-            <AnimatePresence>
-              {search.length > 0 && (
+            <div className="search-input-cluster">
+              <input
+                ref={isActive ? searchInputRef : undefined}
+                id={isActive ? "search-input" : undefined}
+                className="search-input"
+                type="search"
+                placeholder="搜索模型或厂商"
+                autoComplete="off"
+                spellCheck={false}
+                value={search}
+                onChange={(e) => onSearchChange(e.target.value)}
+              />
+              <FluidInline open={search.length > 0} id={`search-clear-slot-${paneGroup}`} spaceBefore={4}>
                 <motion.button
                   id={isActive ? "search-clear" : undefined}
                   className="field-icon-btn"
                   type="button"
                   title="清空"
                   aria-label="清空"
-                  initial={{ opacity: 0, scale: 0.7 }}
-                  animate={{ opacity: 1, scale: 1 }}
-                  exit={{ opacity: 0, scale: 0.7 }}
-                  transition={SPRINGS.pop}
                   whileTap={TAPS.icon}
                   onClick={onClearSearch}
                 >
@@ -357,8 +353,8 @@ export const TabScenePane = React.memo(function TabScenePane({
                     <path d="M18 6L6 18M6 6l12 12" />
                   </svg>
                 </motion.button>
-              )}
-            </AnimatePresence>
+              </FluidInline>
+            </div>
           </div>
 
           <motion.button
@@ -373,21 +369,14 @@ export const TabScenePane = React.memo(function TabScenePane({
             <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
               <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3" />
             </svg>
-            <span>筛选</span>
-            <AnimatePresence>
-              {activeFilterCount > 0 && (
-                <motion.span
-                  id={isActive ? "mobile-filter-badge" : undefined}
-                  className="filter-badge"
-                  initial={{ scale: 0.4, opacity: 0 }}
-                  animate={{ scale: 1, opacity: 1 }}
-                  exit={{ scale: 0.4, opacity: 0 }}
-                  transition={SPRINGS.pop}
-                >
-                  {activeFilterCount}
-                </motion.span>
-              )}
-            </AnimatePresence>
+            <span className="btn-inline-cluster">
+              <span>筛选</span>
+              <FluidInline open={activeFilterCount > 0} id={`filter-badge-slot-${paneGroup}`} spaceBefore={6}>
+                <span id={isActive ? "mobile-filter-badge" : undefined} className="filter-badge">
+                  <NumberFlow value={activeFilterCount} {...NUMBER_FLOW_TIMING} willChange />
+                </span>
+              </FluidInline>
+            </span>
           </motion.button>
         </div>
 
@@ -409,6 +398,7 @@ export const TabScenePane = React.memo(function TabScenePane({
       <VendorRibbon
         id={isActive ? "vendor-ribbon" : undefined}
         layoutId={`vendor-active-pill-${paneGroup}`}
+        isActive={isActive}
         data={data}
         sortedVendors={sortedVendors}
         vendor={vendor}

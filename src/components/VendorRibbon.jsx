@@ -1,19 +1,20 @@
-import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
+import React, { useLayoutEffect, useMemo, useRef } from "react";
 import { motion } from "motion/react";
-import { SPRINGS, TAPS, TRANSITIONS } from "../lib/motion";
+import { CSS_EASE, SPRINGS, TAPS } from "../lib/motion";
 import { getVendor } from "../lib/leaderboard";
-
-const COLLAPSED_HEIGHT = 31;
 
 /**
  * Smoothly animated Official-Logo Vendor Ribbon:
  * - Shared layoutId sliding pill for active vendor highlight
- * - Smooth height expand/collapse (+N <-> 收起) with chip FLIP reflow (layout="position")
- * - Native horizontal touch scroll when collapsed, wrapped grid when expanded
+ * - Resting CSS height is ALWAYS `auto` (single row when nowrap, exact wrapped rows when expanded)
+ *   so stale blank gaps after sub-track changes & hidden Keep-Alive 0px/2px traps are structurally impossible
+ * - Uses true CSS layout `offsetHeight` (completely immune to child FLIP `transform` overflow)
+ *   with interruptible Web Animations API transitions only while the pane is actively visible
  */
 export function VendorRibbon({
-  id = "vendor-ribbon",
+  id,
   layoutId = "vendor-active-pill",
+  isActive = true,
   data,
   sortedVendors,
   vendor,
@@ -21,41 +22,73 @@ export function VendorRibbon({
   onSelectVendor,
   onToggleExpanded,
 }) {
+  const shellRef = useRef(null);
   const trackRef = useRef(null);
-  const [targetHeight, setTargetHeight] = useState(COLLAPSED_HEIGHT);
+  const prevHeightRef = useRef(null);
+  const animRef = useRef(null);
+
+  const vendorSig = useMemo(
+    () => sortedVendors.map(([vid, cnt]) => `${vid}:${cnt}`).join(","),
+    [sortedVendors]
+  );
 
   useLayoutEffect(() => {
+    const shell = shellRef.current;
     const el = trackRef.current;
-    if (!el) return;
-    const firstChip = el.querySelector(".vendor-chip");
-    const singleRowH = firstChip ? Math.ceil(firstChip.offsetHeight) + 2 : COLLAPSED_HEIGHT;
-    if (expanded) {
-      setTargetHeight(Math.max(singleRowH, el.scrollHeight));
-    } else {
-      setTargetHeight(singleRowH);
+    if (!shell || !el) return;
+
+    if (!expanded) {
       el.scrollLeft = 0;
     }
-  }, [expanded, sortedVendors.length]);
 
-  useEffect(() => {
-    if (!expanded) return undefined;
-    const el = trackRef.current;
-    if (!el || typeof ResizeObserver === "undefined") return undefined;
-    const ro = new ResizeObserver(() => {
-      const next = Math.max(COLLAPSED_HEIGHT, el.scrollHeight);
-      setTargetHeight((prev) => (Math.abs(prev - next) > 1 ? next : prev));
-    });
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [expanded]);
+    // Capture current rendered height BEFORE canceling an in-flight animation for seamless mid-flight reversal
+    const liveShellH = shell.getBoundingClientRect().height;
+    if (animRef.current) {
+      animRef.current.cancel();
+      animRef.current = null;
+    }
+
+    // Guard against hidden Keep-Alive panes (`display: none` -> offsetWidth/offsetHeight === 0):
+    // never measure or animate 0px; let CSS `height: auto` show exact height immediately upon return.
+    if (!isActive || el.offsetWidth === 0) {
+      prevHeightRef.current = null;
+      return;
+    }
+
+    // Use pure CSS layout box height (`offsetHeight`), NEVER `scrollHeight`, so child FLIP transforms
+    // cannot inflate the measured height and leave blank voids below the chips.
+    const toH = Math.ceil(el.offsetHeight);
+    if (toH <= 0) {
+      prevHeightRef.current = null;
+      return;
+    }
+
+    const fromH = prevHeightRef.current != null ? Math.round(liveShellH || prevHeightRef.current) : null;
+    prevHeightRef.current = toH;
+
+    const prefersReduced =
+      typeof window !== "undefined" &&
+      window.matchMedia &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+    if (!prefersReduced && fromH != null && fromH > 0 && Math.abs(fromH - toH) > 1 && typeof shell.animate === "function") {
+      // No `fill: "forwards"` needed: once the animation finishes, CSS `height: auto` seamlessly takes over!
+      const anim = shell.animate(
+        [{ height: `${fromH}px` }, { height: `${toH}px` }],
+        { duration: 340, easing: CSS_EASE.expoOut }
+      );
+      animRef.current = anim;
+      anim.onfinish = () => {
+        if (animRef.current === anim) animRef.current = null;
+      };
+      anim.oncancel = () => {
+        if (animRef.current === anim) animRef.current = null;
+      };
+    }
+  }, [isActive, expanded, vendorSig]);
 
   return (
-    <motion.div
-      className="vendor-ribbon-shell"
-      initial={false}
-      animate={{ height: targetHeight }}
-      transition={TRANSITIONS.collapse}
-    >
+    <div ref={shellRef} className="vendor-ribbon-shell">
       <div
         ref={trackRef}
         id={id}
@@ -63,7 +96,7 @@ export function VendorRibbon({
         aria-label="厂商筛选"
       >
         <motion.button
-          layout="position"
+          layout={isActive ? "position" : false}
           transition={SPRINGS.pill}
           type="button"
           className={`vendor-chip${vendor === "all" ? " is-active" : ""}`}
@@ -85,9 +118,9 @@ export function VendorRibbon({
           </span>
         </motion.button>
 
-        {sortedVendors.length > 10 && (
+        {(expanded || sortedVendors.length > 10) && (
           <motion.button
-            layout="position"
+            layout={isActive ? "position" : false}
             transition={SPRINGS.pill}
             type="button"
             className="vendor-chip vendor-chip-toggle"
@@ -118,19 +151,19 @@ export function VendorRibbon({
 
         {sortedVendors.map(([vid, cnt]) => {
           const v = getVendor(data, vid);
-          const isActive = vendor === vid;
+          const isChipActive = vendor === vid;
           return (
             <motion.button
               key={vid}
-              layout="position"
+              layout={isActive ? "position" : false}
               transition={SPRINGS.pill}
               type="button"
-              className={`vendor-chip${isActive ? " is-active" : ""}`}
+              className={`vendor-chip${isChipActive ? " is-active" : ""}`}
               data-vendor={vid}
               whileTap={TAPS.chip}
               onClick={() => onSelectVendor(vid)}
             >
-              {isActive && (
+              {isChipActive && (
                 <motion.span
                   layoutId={layoutId}
                   className="vendor-pill-bg"
@@ -147,6 +180,6 @@ export function VendorRibbon({
           );
         })}
       </div>
-    </motion.div>
+    </div>
   );
 }

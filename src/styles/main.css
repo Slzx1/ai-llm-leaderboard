@@ -701,6 +701,41 @@ button:focus-visible, a:focus-visible, [role="tab"]:focus-visible, select:focus-
   min-width: 0;
 }
 
+/* Universal Zero-Hitch Horizontal Inline Collapse Primitive */
+.fluid-inline {
+  display: inline-grid;
+  align-items: center;
+  vertical-align: middle;
+}
+
+.fluid-inline-track {
+  min-width: 0;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+}
+
+.fluid-inline-inner {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.btn-inline-cluster {
+  display: inline-flex;
+  align-items: center;
+  gap: 0;
+}
+
+.search-input-cluster {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 0;
+}
+
 /* ---------- Sub-Track Row & Inline Telemetry ---------- */
 .subnav-row {
   display: flex;
@@ -983,7 +1018,6 @@ button:focus-visible, a:focus-visible, [role="tab"]:focus-visible, select:focus-
 /* ---------- Official Vendor Ribbon ---------- */
 .vendor-ribbon-shell {
   overflow: hidden;
-  will-change: height;
 }
 
 .vendor-ribbon {
