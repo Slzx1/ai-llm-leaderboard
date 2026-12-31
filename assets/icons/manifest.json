@@ -433,5 +433,10 @@
     "icon": "assets/icons/china-telecom-ai.svg",
     "mono": false,
     "source": "https://artificialanalysis.ai/img/logos/china-telecom.svg"
+  },
+  "spacex": {
+    "icon": "assets/icons/spacex.svg",
+    "mono": false,
+    "source": "https://artificialanalysis.ai/img/logos/spacex.svg"
   }
 }
