@@ -86,7 +86,17 @@ export function LeaderboardTable({
             animate={{ opacity: 1, x: 0 }}
             transition={TRANSITIONS.view}
           >
-            <table className="lb-table" id={isActive ? "leaderboard-table" : undefined}>
+            <table
+              className="lb-table"
+              id={isActive ? "leaderboard-table" : undefined}
+              data-col-density={
+                cols.length + (hasVotes ? 1 : 0) >= 11
+                  ? "ultra"
+                  : cols.length + (hasVotes ? 1 : 0) >= 8
+                    ? "wide"
+                    : "normal"
+              }
+            >
               <thead id={isActive ? "table-head" : undefined}>
                 <tr>
                   <th className="col-check" title="勾选最多 4 款对比" />

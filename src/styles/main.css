@@ -139,17 +139,13 @@ body {
   transition: background var(--dur) var(--ease), color var(--dur) var(--ease);
 }
 
-html.is-scroll-locked,
-body.is-scroll-locked {
+html.is-scroll-locked {
   overflow: hidden !important;
   overscroll-behavior: none;
 }
 
 body.is-scroll-locked {
-  position: fixed;
-  left: 0;
-  right: 0;
-  width: 100%;
+  overscroll-behavior: none;
 }
 
 [hidden] {
@@ -1745,7 +1741,59 @@ button:focus-visible, a:focus-visible, [role="tab"]:focus-visible, select:focus-
   color: var(--ink-secondary);
 }
 
-/* Compact desktop header wrap safety for 1024px–1260px windows so wide tables never need horizontal scroll */
+/* Compact desktop header wrap safety for 1024px–1260px windows & future wide/ultra column tracks */
+@media (min-width: 641px) {
+  .table-scroll {
+    scrollbar-width: thin;
+    scrollbar-color: var(--border-strong) transparent;
+  }
+
+  .table-scroll::-webkit-scrollbar {
+    height: 6px;
+  }
+
+  .table-scroll::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  .table-scroll::-webkit-scrollbar-thumb {
+    background: var(--border-strong);
+    border-radius: var(--radius-pill);
+  }
+
+  .lb-table[data-col-density="ultra"] thead th {
+    font-size: 11px;
+    padding: 9px 4px;
+  }
+
+  .lb-table[data-col-density="ultra"] thead th.th-right {
+    white-space: normal;
+    line-height: 1.2;
+  }
+
+  .lb-table[data-col-density="ultra"] td {
+    padding: 8px 4px;
+  }
+
+  .lb-table[data-col-density="ultra"] .col-model {
+    min-width: 175px;
+  }
+
+  .lb-table[data-col-density="ultra"] .model-name {
+    max-width: 175px;
+  }
+
+  .lb-table[data-col-density="ultra"] .col-primary-score {
+    min-width: 92px;
+    width: 100px;
+  }
+
+  .lb-table[data-col-density="ultra"] .dim-pill {
+    padding: 2px 4px;
+    font-size: 11.5px;
+  }
+}
+
 @media (min-width: 641px) and (max-width: 1280px) {
   .lb-table thead th {
     font-size: 11px;

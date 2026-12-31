@@ -41,8 +41,11 @@ export function VendorRibbon({
       el.scrollLeft = 0;
     }
 
-    // Capture current rendered height BEFORE canceling an in-flight animation for seamless mid-flight reversal
-    const liveShellH = shell.getBoundingClientRect().height;
+    // Only read live DOM height when interrupting an in-flight animation;
+    // when resting at CSS `height: auto`, the DOM has already updated to the new height,
+    // so the true starting height is `prevHeightRef.current`.
+    const wasAnimating = Boolean(animRef.current);
+    const liveShellH = wasAnimating ? shell.getBoundingClientRect().height : null;
     if (animRef.current) {
       animRef.current.cancel();
       animRef.current = null;
@@ -63,7 +66,10 @@ export function VendorRibbon({
       return;
     }
 
-    const fromH = prevHeightRef.current != null ? Math.round(liveShellH || prevHeightRef.current) : null;
+    const fromH =
+      wasAnimating && liveShellH != null && liveShellH > 0
+        ? Math.round(liveShellH)
+        : prevHeightRef.current;
     prevHeightRef.current = toH;
 
     const prefersReduced =
@@ -75,7 +81,7 @@ export function VendorRibbon({
       // No `fill: "forwards"` needed: once the animation finishes, CSS `height: auto` seamlessly takes over!
       const anim = shell.animate(
         [{ height: `${fromH}px` }, { height: `${toH}px` }],
-        { duration: 340, easing: CSS_EASE.expoOut }
+        { duration: 360, easing: CSS_EASE.expoOut }
       );
       animRef.current = anim;
       anim.onfinish = () => {

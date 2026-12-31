@@ -499,28 +499,75 @@ export default function App() {
     [activeTrack, sortKey]
   );
 
-  // Background Scroll Lock whenever any modal or drawer is open
+  // Zero-displacement Background Scroll Lock whenever any modal or drawer is open:
+  // Never sets `body { position: fixed; top: -scrollY }` so sticky topbar & its Motion
+  // layoutId nav pill stay pinned at viewport y=0 and NEVER fly down when closing overlays!
   const hasOverlay = Boolean(drawerModel || compareOpen || exportOpen || sourcesOpen);
-  const lockedScrollYRef = useRef(0);
-  const scrollLockedRef = useRef(false);
 
   useEffect(() => {
-    if (hasOverlay && !scrollLockedRef.current) {
-      lockedScrollYRef.current = window.scrollY || document.documentElement.scrollTop || 0;
-      const scrollbarGap = Math.max(0, window.innerWidth - document.documentElement.clientWidth);
-      document.documentElement.classList.add("is-scroll-locked");
-      document.body.classList.add("is-scroll-locked");
-      document.body.style.top = `-${lockedScrollYRef.current}px`;
-      if (scrollbarGap > 0) document.body.style.paddingRight = `${scrollbarGap}px`;
-      scrollLockedRef.current = true;
-    } else if (!hasOverlay && scrollLockedRef.current) {
+    if (!hasOverlay) return undefined;
+
+    const scrollbarGap = Math.max(0, window.innerWidth - document.documentElement.clientWidth);
+    document.documentElement.classList.add("is-scroll-locked");
+    document.body.classList.add("is-scroll-locked");
+    if (scrollbarGap > 0) document.body.style.paddingRight = `${scrollbarGap}px`;
+
+    const ALLOW_SCROLL_SELECTOR =
+      ".drawer-body, .modal-body, .export-preview-stage, .compare-table-scroll";
+
+    const findScrollableHost = (target) => {
+      if (!(target instanceof Element)) return null;
+      let node = target.closest(ALLOW_SCROLL_SELECTOR);
+      while (node) {
+        if (node.scrollHeight > node.clientHeight + 1 || node.scrollWidth > node.clientWidth + 1) {
+          return node;
+        }
+        node = node.parentElement ? node.parentElement.closest(ALLOW_SCROLL_SELECTOR) : null;
+      }
+      return null;
+    };
+
+    let lastTouchY = 0;
+    const onTouchStart = (e) => {
+      if (e.touches && e.touches.length) lastTouchY = e.touches[0].clientY;
+    };
+    const onTouchMove = (e) => {
+      if (!e.touches || !e.touches.length) return;
+      const scroller = findScrollableHost(e.target);
+      if (!scroller) {
+        e.preventDefault();
+        return;
+      }
+      const curY = e.touches[0].clientY;
+      const dy = curY - lastTouchY;
+      lastTouchY = curY;
+      const atTop = scroller.scrollTop <= 0;
+      const atBottom = scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 1;
+      // Block vertical rubber-band bleed to background while still allowing horizontal table scroll
+      if (scroller.scrollHeight > scroller.clientHeight + 1) {
+        if ((atTop && dy > 0) || (atBottom && dy < 0)) {
+          e.preventDefault();
+        }
+      }
+    };
+    const onWheel = (e) => {
+      if (!findScrollableHost(e.target)) {
+        e.preventDefault();
+      }
+    };
+
+    document.addEventListener("touchstart", onTouchStart, { passive: true });
+    document.addEventListener("touchmove", onTouchMove, { passive: false });
+    document.addEventListener("wheel", onWheel, { passive: false });
+
+    return () => {
+      document.removeEventListener("touchstart", onTouchStart);
+      document.removeEventListener("touchmove", onTouchMove);
+      document.removeEventListener("wheel", onWheel);
       document.documentElement.classList.remove("is-scroll-locked");
       document.body.classList.remove("is-scroll-locked");
-      document.body.style.top = "";
       document.body.style.paddingRight = "";
-      scrollLockedRef.current = false;
-      window.scrollTo(0, lockedScrollYRef.current);
-    }
+    };
   }, [hasOverlay]);
 
   // Escape key + Android hardware Back hook
