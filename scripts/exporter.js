@@ -375,12 +375,31 @@
     // Outer table card
     fillRoundRect(ctx, x, y, w, totalH, 12, pal.bgSurface, pal.border, 1);
 
-    // Column layout across full desktop width (1208px)
-    const colRankW = 58;
-    const colModelW = totalSubCols >= 7 ? 290 : totalSubCols >= 5 ? 320 : 370;
-    const colPrimaryW = 156;
+    // Column layout across full desktop width (1288px inner) with proportional sub-column widths
+    // so long official benchmark names (e.g. Terminal-Bench 4.1, AutomationBench) never truncate while short ones (tok/s, $/1M) stay compact
+    const colRankW = 50;
+    const colModelW = totalSubCols >= 8 ? 250 : totalSubCols >= 6 ? 295 : 350;
+    const colPrimaryW = totalSubCols >= 8 ? 128 : 152;
     const remW = Math.max(120, w - colRankW - colModelW - colPrimaryW - 14);
-    const subColW = totalSubCols > 0 ? remW / totalSubCols : 0;
+    const arrow = (key) => (sortKey === key ? (sortDir === "desc" ? " ↓" : " ↑") : "");
+
+    ctx.save();
+    ctx.font = `600 ${totalSubCols >= 8 ? "11.5px" : "12px"} ${FONT_SANS}`;
+    const subColSpecs = [
+      ...subCols.map((c) => ({
+        key: c.key,
+        label: `${c.label}${arrow(c.key)}`,
+      })),
+      ...(hasVotes ? [{ key: "votes", label: `Votes${arrow("votes")}` }] : []),
+    ];
+    const desiredWidths = subColSpecs.map((s) => Math.max(60, Math.ceil(ctx.measureText(s.label).width) + 18));
+    const sumDesired = desiredWidths.reduce((a, b) => a + b, 0) || 1;
+    const extraW = remW - sumDesired;
+    const subColWidths =
+      extraW >= 0
+        ? desiredWidths.map((dw) => dw + extraW / Math.max(1, desiredWidths.length))
+        : desiredWidths.map((dw) => (dw / sumDesired) * remW);
+    ctx.restore();
 
     // Header background
     ctx.save();
@@ -396,40 +415,40 @@
     ctx.lineWidth = 1;
     ctx.stroke();
 
-    // Header labels
-    ctx.font = `600 12px ${FONT_SANS}`;
+    // Header labels (official original field names matching live web UI)
+    ctx.font = `600 ${totalSubCols >= 8 ? "11.5px" : "12px"} ${FONT_SANS}`;
     ctx.textBaseline = "middle";
     const headMidY = y + headH / 2;
 
     ctx.fillStyle = pal.textSecondary;
     ctx.textAlign = "center";
-    ctx.fillText("排名", x + colRankW / 2, headMidY);
+    ctx.fillText("#", x + colRankW / 2, headMidY);
 
     ctx.textAlign = "left";
-    ctx.fillText("模型 & 官方厂商", x + colRankW + 8, headMidY);
-
-    const arrow = (key) => (sortKey === key ? (sortDir === "desc" ? " ↓" : " ↑") : "");
+    ctx.fillText("Model", x + colRankW + 8, headMidY);
 
     const pX = x + colRankW + colModelW;
     ctx.fillStyle = sortKey === primaryCol.key ? pal.accent : pal.textSecondary;
-    ctx.fillText(truncateText(ctx, `${primaryCol.label}${arrow(primaryCol.key)}`, colPrimaryW - 12), pX + 8, headMidY);
+    ctx.fillText(truncateText(ctx, `${primaryCol.label}${arrow(primaryCol.key)}`, colPrimaryW - 10), pX + 8, headMidY);
 
     let sx = pX + colPrimaryW;
-    for (const col of subCols) {
+    subCols.forEach((col, ci) => {
+      const cw = subColWidths[ci];
       ctx.fillStyle = sortKey === col.key ? pal.accent : pal.textSecondary;
       ctx.textAlign = "right";
       ctx.fillText(
-        truncateText(ctx, `${col.label}${arrow(col.key)}`, subColW - 10),
-        sx + subColW - 8,
+        truncateText(ctx, `${col.label}${arrow(col.key)}`, cw - 6),
+        sx + cw - 6,
         headMidY
       );
-      sx += subColW;
-    }
+      sx += cw;
+    });
 
     if (hasVotes) {
+      const cw = subColWidths[subCols.length];
       ctx.fillStyle = sortKey === "votes" ? pal.accent : pal.textSecondary;
       ctx.textAlign = "right";
-      ctx.fillText(`盲测票数${arrow("votes")}`, sx + subColW - 8, headMidY);
+      ctx.fillText(`Votes${arrow("votes")}`, sx + cw - 6, headMidY);
     }
 
     // Empty state
@@ -437,7 +456,7 @@
       ctx.font = `500 14px ${FONT_SANS}`;
       ctx.fillStyle = pal.textMuted;
       ctx.textAlign = "center";
-      ctx.fillText("当前筛选条件下暂无模型数据", x + w / 2, y + headH + rowH / 2);
+      ctx.fillText("无匹配模型", x + w / 2, y + headH + rowH / 2);
       ctx.restore();
       return totalH;
     }
@@ -493,16 +512,16 @@
       ctx.textBaseline = "alphabetic";
       ctx.fillText(truncateText(ctx, m.name, maxTextW), textX, ry + 23);
 
-      // Sub line: Vendor name + Open/Closed + Pareto + Context
+      // Sub line: Vendor name + Open/Prop + Pareto + Context (matches live UI)
       let metaX = textX;
       const metaY = ry + 39;
       ctx.font = `500 11px ${FONT_SANS}`;
       ctx.fillStyle = pal.textMuted;
-      const vName = truncateText(ctx, v.name, 110);
+      const vName = truncateText(ctx, v.name, 96);
       ctx.fillText(vName, metaX, metaY);
       metaX += ctx.measureText(vName).width + 6;
 
-      const licW = drawPill(ctx, metaX, metaY - 11.5, m.isOpen ? "开源" : "闭源", {
+      const licW = drawPill(ctx, metaX, metaY - 11.5, m.isOpen ? "Open" : "Prop", {
         bg: m.isOpen ? pal.openBg : pal.propBg,
         fg: m.isOpen ? pal.openFg : pal.propFg,
         font: `600 10px ${FONT_SANS}`,
@@ -512,8 +531,8 @@
       });
       metaX += licW + 5;
 
-      if (paretoSet && paretoSet.has(m.id) && metaX + 54 < x + colRankW + colModelW - 4) {
-        const pw = drawPill(ctx, metaX, metaY - 11.5, "帕累托最优", {
+      if (paretoSet && paretoSet.has(m.id) && metaX + 46 < x + colRankW + colModelW - 4) {
+        const pw = drawPill(ctx, metaX, metaY - 11.5, "Pareto", {
           bg: pal.accentSoftStrong,
           fg: pal.accent,
           font: `600 10px ${FONT_SANS}`,
@@ -524,7 +543,7 @@
         metaX += pw + 5;
       }
 
-      if (m.contextLength && metaX + 34 < x + colRankW + colModelW - 4) {
+      if (m.contextLength && metaX + 30 < x + colRankW + colModelW - 4) {
         ctx.font = `500 10.5px ${FONT_MONO}`;
         ctx.fillStyle = pal.textMuted;
         ctx.textAlign = "left";
@@ -558,9 +577,10 @@
 
       // Sub-columns with full-track tier highlights
       let cx = pX + colPrimaryW;
-      for (const col of subCols) {
+      subCols.forEach((col, ci) => {
+        const cw = subColWidths[ci];
         const val = m.scores?.[col.key];
-        const cellRight = cx + subColW - 8;
+        const cellRight = cx + cw - 6;
         if (val == null) {
           ctx.font = `500 12px ${FONT_MONO}`;
           ctx.fillStyle = pal.textMuted;
@@ -599,15 +619,16 @@
           ctx.textBaseline = "middle";
           ctx.fillText(txt, cellRight - 2, midY + 0.5);
         }
-        cx += subColW;
-      }
+        cx += cw;
+      });
 
       if (hasVotes) {
+        const cw = subColWidths[subCols.length];
         ctx.font = `500 12px ${FONT_MONO}`;
         ctx.fillStyle = pal.textSecondary;
         ctx.textAlign = "right";
         ctx.textBaseline = "middle";
-        ctx.fillText(helpers.formatNumber(m.votes), cx + subColW - 8, midY + 0.5);
+        ctx.fillText(helpers.formatNumber(m.votes), cx + cw - 6, midY + 0.5);
       }
     });
 
@@ -644,7 +665,7 @@
     ctx.fillStyle = pal.textPrimary;
     ctx.textAlign = "left";
     ctx.textBaseline = "middle";
-    ctx.fillText(`${cfg.title}（${paretoScale === "log" ? "对数刻度" : "线性刻度"}）`, x + 18, y + barH / 2);
+    ctx.fillText(`${cfg.title} (${paretoScale === "log" ? "Log" : "Linear"})`, x + 18, y + barH / 2);
 
     // Right legend inside Pareto header (real colored legend dots)
     const midBarY = y + barH / 2;
@@ -670,17 +691,17 @@
       rx -= 12;
     };
 
-    drawLegendText("开源");
+    drawLegendText("Open");
     drawLegendDot(pal.dotOpen, pal.dotOpenStroke);
-    drawLegendText("闭源");
+    drawLegendText("Prop");
     drawLegendDot(pal.dotClosed, pal.dotClosedStroke);
-    drawLegendText(`前沿最优 ${frontier.length} 款 / 共 ${valid.length} 款模型  · `);
+    drawLegendText(`前沿 ${frontier.length} / 候选 ${Math.max(0, valid.length - frontier.length)}  · `);
 
     if (valid.length === 0) {
       ctx.font = `500 14px ${FONT_SANS}`;
       ctx.fillStyle = pal.textMuted;
       ctx.textAlign = "center";
-      ctx.fillText(`当前筛选条件下暂无有效「${cfg.shortLabel}」数据`, x + w / 2, y + barH + (h - barH) / 2);
+      ctx.fillText("无符合条件数据", x + w / 2, y + barH + (h - barH) / 2);
       ctx.restore();
       return h;
     }
@@ -773,7 +794,7 @@
     ctx.rotate(-Math.PI / 2);
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText("智力指数 (AA Index ↑)", 0, 0);
+    ctx.fillText("AA Index ↑", 0, 0);
     ctx.restore();
 
     // Pareto shaded envelope & frontier polyline
@@ -929,7 +950,7 @@
     } = opts;
 
     const pal = getPalette(isDark);
-    const width = 1280;
+    const width = 1360;
     const padX = 36;
     const innerW = width - padX * 2;
     const scale = 2;
@@ -1148,7 +1169,7 @@
     const tblX = padX + innerPad + leftW + gap;
     const tblY = cardY + Math.max(16, (cardBodyH - tableH) / 2);
     const tblW = innerW - innerPad * 2 - leftW - gap;
-    const labelColW = 112;
+    const labelColW = 132;
     const modelColW = (tblW - labelColW) / models.length;
 
     // Header row
@@ -1157,7 +1178,7 @@
     ctx.fillStyle = pal.textSecondary;
     ctx.textAlign = "left";
     ctx.textBaseline = "middle";
-    ctx.fillText("评测维度", tblX + 12, tblY + tableHeadH / 2);
+    ctx.fillText("Metric", tblX + 12, tblY + tableHeadH / 2);
 
     models.forEach((m, mi) => {
       const mx = tblX + labelColW + mi * modelColW;
@@ -1179,20 +1200,20 @@
       ctx.fillText(truncateText(ctx, v.name, modelColW - 52), mx + 48, tblY + 38);
     });
 
-    // Data rows (Rank, License, + all columns)
+    // Data rows (Rank, official License, + all official benchmark columns)
     const rows = [
       {
-        label: "赛道排名",
+        label: "Rank",
         vals: models.map((m) => {
           const r = displayRankMap?.get(m.id);
-          return r != null ? `#${r}` : `全档位 #${m.rank}`;
+          return r != null ? `#${r}` : `#${m.rank}`;
         }),
         bestIdx: -1,
         isMono: true,
       },
       {
-        label: "协议类型",
-        vals: models.map((m) => (m.isOpen ? "开源权重" : "闭源商业")),
+        label: "License",
+        vals: models.map((m) => m.license || (m.isOpen ? "Open Weights" : "Proprietary")),
         bestIdx: -1,
         isMono: false,
       },
@@ -1230,16 +1251,17 @@
         const rightEdge = tblX + labelColW + (mi + 1) * modelColW - 12;
         const isBest = Boolean(row.bestFlags && row.bestFlags[mi]);
         ctx.font = `${isBest ? "700" : "500"} 12.5px ${row.isMono ? FONT_MONO : FONT_SANS}`;
+        const shown = truncateText(ctx, txt, modelColW - 18);
         if (isBest) {
-          const tw = ctx.measureText(txt).width;
+          const tw = ctx.measureText(shown).width;
           fillRoundRect(ctx, rightEdge - tw - 10, midY - 11, tw + 16, 22, 5, pal.accentSoftStrong);
           ctx.fillStyle = pal.accent;
         } else {
-          ctx.fillStyle = txt === "—" ? pal.textMuted : pal.textPrimary;
+          ctx.fillStyle = shown === "—" ? pal.textMuted : pal.textPrimary;
         }
         ctx.textAlign = "right";
         ctx.textBaseline = "middle";
-        ctx.fillText(txt, rightEdge - 2, midY + 0.5);
+        ctx.fillText(shown, rightEdge - 2, midY + 0.5);
       });
     });
 

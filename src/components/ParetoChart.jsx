@@ -673,7 +673,7 @@ export function ParetoChart({
                     <div>
                       <div className="pareto-tt-name">{tooltipInfo.m.name}</div>
                       <div className="pareto-tt-vendor">
-                        {tooltipInfo.v.name} · {tooltipInfo.m.isOpen ? "开源" : "闭源"}
+                        {tooltipInfo.v.name} · {tooltipInfo.m.license || (tooltipInfo.m.isOpen ? "Open Weights" : "Proprietary")}
                       </div>
                     </div>
                   </div>
